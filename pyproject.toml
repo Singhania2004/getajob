@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "getajob"
+version = "0.1.0"
+description = "Personal, local-first AI job-search agent: deterministic core + MCP tools for Claude."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=2,<3",
+    "typer>=0.12",
+    "pydantic>=2.7",
+    "sqlalchemy>=2.0",
+    "alembic>=1.13",
+    "pymupdf>=2.3",
+    "python-docx>=1.2.0",
+    "trafilatura>=2.4.0",
+    "httpx>=0.29.0",
+    "pyyaml>=6.0.5",
+    "python-jobspy>=1.5.0",
+    "requests[socks]>=2.34.2",
+    "lxml>=6.2.1",
+    "pycountry>=26.2.16",
+    "geonamescache>=3.0.2",
+    "fastembed>=0.10.0",
+    "starlette>=1.11.2",
+    "uvicorn>=0.58.0",
+    "jinja2>=3.1.6",
+    "python-multipart>=0.0.37",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "respx>=0.23.1",
+    "ruff>=0.5",
+]
+
+[project.scripts]
+getajob = "getajob.cli.main:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/getajob"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["typer.Option"]

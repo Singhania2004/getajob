@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}getajob{% endblock %}</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/page.js" defer></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="/">getajob</a>
+  <nav aria-label="Lists">
+    {% for key, label in views.items() %}
+    <a href="/?view={{ key }}" {% if key == view %}aria-current="page"{% endif %}>{{ label }}{% if key == "applied" and due %} <span class="count">{{ due }} due</span>{% endif %}</a>
+    {% endfor %}
+  </nav>
+  <form method="post" action="/search"><button class="quiet" {% if searching %}disabled{% endif %}>Find new jobs</button></form>
+</header>
+<main>
+  {% if message %}<p class="message" role="status" {% if searching %}data-searching{% endif %}>{{ message }}</p>{% endif %}
+  {% block body %}{% endblock %}
+</main>
+</body>
+</html>

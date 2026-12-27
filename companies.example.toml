@@ -1,0 +1,11 @@
+# Copy to companies.toml and list the companies whose career pages you want checked directly.
+#
+# Open a company's careers page and look at where its job links lead:
+#   boards.greenhouse.io/<board>  or  job-boards.greenhouse.io/<board>  -> ats = "greenhouse"
+#   jobs.lever.co/<board>                                               -> ats = "lever"
+#   jobs.eu.lever.co/<board>                             -> ats = "lever", region = "eu"
+
+[[company]]
+name = "Example Company"
+ats = "greenhouse"
+board = "examplecompany"

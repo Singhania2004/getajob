@@ -1,0 +1,174 @@
+# getajob
+
+A personal, local-first AI job-search agent. It has four parts:
+
+- **Deterministic Python core.** Profile, job sources, matching and application tracking. It makes no LLM calls.
+- **MCP server.** Exposes the core as tools, so that **Claude (Desktop or Code) acts as the reasoning layer**. Claude's subscription covers the cost, so there is no API billing.
+- **Web page.** Where you look through jobs and decide. It runs only on your computer.
+- **CLI.** Commands for unattended, scheduled work.
+
+> Status: the **shortlist, its web page and application tracking** are done. Help with applying is next.
+> See the roadmap below.
+
+## Everyday use
+
+```powershell
+uv run getajob open
+```
+
+This opens a private page on your computer with the jobs worth your time, why each one fits or doesn't, and a button to the application.
+
+1. Choose **Find new jobs** (at most once an hour; it takes about two minutes).
+2. Tell Claude *"review my new jobs"*. It rates each job against your profile, quoting the advert.
+3. On **Today**: open the application, save it, or say *Not for me* and why, which improves the order.
+4. **Applied** reminds you to follow up after a week.
+
+Nothing is ever submitted for you.
+
+**What leaves your computer.** Your files and database stay local. When you ask Claude to build your profile or review jobs, it reads your profile (without your contact details when reviewing) and the adverts. Job sites receive only the search terms and page requests.
+
+## Setup (Windows)
+
+Requires [uv](https://docs.astral.sh/uv/). uv downloads Python 3.12 automatically.
+
+```powershell
+uv sync                         # create .venv and install dependencies
+copy config.example.toml config.toml
+uv run getajob init             # create data/ and the SQLite schema
+uv run getajob health           # JSON health report (exit code 0 = ok)
+uv run pytest                   # tests
+uv run ruff check .             # lint
+```
+
+> If `uv` is not on PATH, use `python -m uv ...`, or add
+> `%APPDATA%\Python\Python314\Scripts` to PATH.
+
+## Using it from Claude
+
+**Claude Code.** The project's `.mcp.json` registers the `getajob` server. Open Claude Code in this folder, approve the server, then ask: *"call the getajob health tool"*. After updating the code, reconnect it with `/mcp`.
+
+**Claude Desktop.** Edit `%APPDATA%\Claude\claude_desktop_config.json` as below, using absolute paths, then restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "getajob": {
+      "command": "C:\\Users\\<you>\\...\\getajob\\.venv\\Scripts\\getajob.exe",
+      "args": ["mcp"],
+      "env": { "GETAJOB_CONFIG": "C:\\Users\\<you>\\...\\getajob\\config.toml" }
+    }
+  }
+}
+```
+
+`GETAJOB_CONFIG` is needed because Claude Desktop starts the server from an unknown working directory. Relative paths in the config file are resolved against the config file's own folder.
+
+## Your profile
+
+1. Put your resume (PDF or DOCX) in `resume/`, and set `github_username` and `portfolio_url` in `config.toml`.
+2. Ask Claude to *"build my profile"*, or run the server's `build_profile` prompt. Claude reads the sources with `ingest_resume`, `ingest_github` and `ingest_portfolio`, then calls `save_profile`.
+3. Correct anything you like in `data/profile.yaml`, then run `uv run getajob profile check`.
+
+`save_profile` verifies every new or changed item before writing anything:
+
+- its evidence quotes must exist in the ingested text;
+- names, titles, dates and technologies must appear in those quotes;
+- so must any number or proper noun in the free text.
+
+It cannot tell whether ordinary words overstate a quote ("led" instead of "helped with"), so read what Claude saves. Facts you tell Claude in chat are stored with source `user` and listed in the result as `user_stated`.
+
+**When your sources disagree,** the server decides by a fixed rule and records it in the profile. What you say wins, then your resume (change this with `profile.primary_source`). If neither covers it, the disputed detail is left out; a required name or title falls back to the next source.
+
+Your own edits to `profile.yaml` are trusted without evidence. Every version is kept in the database, and item IDs are never reused.
+
+`uv run getajob profile ingest` refreshes the source text without Claude. GitHub allows 60 requests an hour without a token; set the `GITHUB_TOKEN` environment variable to raise that.
+
+## Saying what job you want
+
+Tell Claude in your own words, for example *"part-time museum work near Porto, no weekends"*, or run the `define_search` prompt. Claude saves it as a structured search, and the server returns only the gaps worth asking about:
+
+- **Asked if missing**, because they decide which jobs are fetched: type of work, where and how you can work, and level.
+- **Offered once, optional**, because they only improve ranking: pay, dealbreakers, companies, industries, skills, start date, work permit.
+
+"I don't mind" is a valid answer. Each preference is either a *must* (hides jobs) or a *prefer* (ranks them). Anything Claude infers from your profile is marked as assumed, shown to you, and can never hide a job.
+
+You can keep several searches, pause them, and edit them in `data/searches.yaml`. `uv run getajob searches` lists and validates them.
+
+## Finding jobs
+
+Ask Claude to *"find new jobs"*, or run it yourself:
+
+```powershell
+uv run getajob discover                      # all active searches
+uv run getajob discover --source linkedin    # one source
+uv run getajob jobs --search <search-id>     # list what is stored
+```
+
+- **Job boards** come from [JobSpy](https://github.com/speedyapply/JobSpy), used as a library; no separate JobSpy MCP server is needed. Boards are chosen by the country in your search, so write locations as "City, Country".
+- **Company pages** on Greenhouse and Lever are read directly. Copy `companies.example.toml` to `companies.toml` and add companies.
+- **Duplicates** are merged when company, title, and description or city agree. If in doubt they stay separate.
+- **Closed jobs** disappear once they leave a company's page, or after 30 days without being seen on a board.
+
+**Limits.** Each run makes a few spaced-out requests per source and continues with the remaining queries next time. A source that blocks us (HTTP 429 or 403) stops at once and rests for a minute, doubling each time, up to a day. Other sources carry on. LinkedIn limits job pages more tightly than searches, so its descriptions can arrive a few runs later; until then the job is listed without one.
+
+**Proxies.** If LinkedIn blocks you often, first raise its delay in `discovery.source_delays`. Otherwise list proxies in `jobspy.proxies`; they are used in turn. Avoid free public proxies, which can read your traffic. LinkedIn's terms forbid scraping, so keep volume low, or remove it from `jobspy.sites`.
+
+## How jobs are chosen
+
+1. **Rules, in code.** Title, place, level, pay, job type and your exclusions. Only what you stated firmly can block a job. Other doubts keep it off Today, but you can still find it under **All jobs** with the reason. If the advert doesn't state pay or experience, the job stays and is labelled.
+2. **Ranking, in code.** Matching skills, text similarity (a small model that runs on your computer; about 70 MB, downloaded once), place, age, and your earlier decisions.
+3. **Review, by Claude.** Four ratings: kind of work, skills, experience, your wishes. Each needs a quote from the advert, which the server checks, or is marked *not stated*. The server, not Claude, computes *Worth applying*, *Maybe* or *Skip*, and the job page shows the formula.
+
+A pay rule can depend on place, for example *"outside Delhi only above 8 LPA"*.
+
+The checks catch invented quotes, names and numbers. They can't tell whether a rating is wise, so read the advert before you apply. "Seen on LinkedIn today" means the advert was up, not that the employer is still hiring.
+
+Company pages list every job they have, so only plausible ones are stored. After changing your searches, `uv run getajob prune` previews jobs that no longer relate to any of them; `--apply` backs up the database to `data/backups/` and removes them.
+
+## Configuration
+
+| Setting | Where | Default |
+|---|---|---|
+| Config file | `GETAJOB_CONFIG` env var, otherwise `./config.toml` | Built-in defaults |
+| `general.data_dir` | `config.toml`, or the `GETAJOB_DATA_DIR` env var | `data` |
+| `general.log_level` | `config.toml` | `INFO` |
+| `profile.resume_dir` | `config.toml` | `resume` |
+| `profile.github_username`, `profile.portfolio_url` | `config.toml` | none |
+| `profile.primary_source` | `config.toml` | `resume` |
+| `[discovery]`, `[jobspy]` and `[shortlist]` | `config.toml` | see `config.example.toml` |
+
+`data/` holds the SQLite database (`getajob.db`), your profile (`profile.yaml`), your searches (`searches.yaml`), the ingested text (`sources/`), logs (`logs/getajob.log`), database backups (`backups/`) and the text-similarity model (`models/`).
+
+To restore a backup, close the page and disconnect the MCP server, delete `getajob.db-wal` and `getajob.db-shm` if they exist, then copy the backup over `getajob.db`.
+
+`config.toml`, `companies.toml`, `data/` and `resume/` are excluded from git.
+
+## Layout
+
+```
+src/getajob/
+  config.py         settings loading
+  logging_setup.py  stderr + rotating file (never stdout: MCP uses stdout)
+  core/             deterministic logic (db, health, ...)
+  core/profile/     schema, ingest, grounding (evidence checks), conflicts, ids, store
+  core/search/      job search schema, follow-up questions, store
+  core/jobs/        discovery runs, deduplication, listing
+  core/match/       places, level, fit, text similarity, review checks
+  core/shortlist.py what to show today, review queue, clean-up
+  core/tracker.py   decisions, applications, follow-ups
+  adapters/         job sources: JobSpy boards, Greenhouse and Lever, job page details
+  mcp/server.py     MCP tools
+  cli/main.py       Typer CLI
+  web/              the local page
+  migrations/       Alembic (run with `getajob init`)
+tests/
+```
+
+## Roadmap
+
+0. Skeleton ✅
+1. Profile (resume, GitHub, portfolio → validated profile) ✅
+2. Discovery (JobSpy with proxies, Greenhouse, Lever) ✅
+3. Shortlist: matching, review, web page, tracking ✅ (still to measure: 8 of the top 10 worth considering)
+4. Help with applying (resume and cover letter that cite your profile, referral messages, interview prep)
+5. Runs itself (daily search and digest, more company systems, an easy installer)

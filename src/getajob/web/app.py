@@ -1,0 +1,352 @@
+"""A private page on this computer: Today, Saved, Applied, All jobs.
+
+It listens on the loopback address only and rejects requests sent by other websites.
+"""
+
+from __future__ import annotations
+
+import logging
+import socket
+import threading
+import webbrowser
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlencode, urlsplit
+
+import uvicorn
+from jinja2 import Environment, FileSystemLoader
+from sqlalchemy import func, select
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.middleware import Middleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from getajob.config import Settings
+from getajob.core import shortlist, tracker
+from getajob.core.jobs import service
+from getajob.core.jobs.discovery import check_open
+from getajob.core.jobs.listing import summary
+from getajob.core.jobs.models import Job, SourceRun
+from getajob.core.jobs.store import tokens
+from getajob.core.match.review import plain_text
+from getajob.core.profile.store import ProfileError
+from getajob.core.search.store import SearchError, load_searches
+from getajob.core.shortlist import Entry
+
+log = logging.getLogger("getajob.web")
+
+HERE = Path(__file__).parent
+PER_PAGE = 30
+SEARCH_GAP = timedelta(hours=1)  # keeps repeated clicks from hammering the job boards
+VIEWS = {"today": "Today", "saved": "Saved", "applied": "Applied", "all": "All jobs"}
+_COMPANY_PAGES = {"greenhouse", "lever"}
+_CSP = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
+_CSP += "img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+
+
+def _ago(when: date | datetime | None) -> str | None:
+    if when is None:
+        return None
+    day = when.date() if isinstance(when, datetime) else when
+    days = (datetime.now(UTC).date() - day).days
+    return "today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
+
+
+def _safe(url: str | None) -> str | None:
+    """Job sites supply these links, so only ordinary web addresses are allowed."""
+    return url if url and urlsplit(url).scheme in ("http", "https") else None
+
+
+def _links(job: Job) -> list[dict[str, str]]:
+    """Best place to apply first: the employer's own page, then the boards."""
+    links = []
+    for p in sorted(job.postings, key=lambda p: (p.source not in _COMPANY_PAGES, not p.apply_url)):
+        if p.closed_at is None and (url := _safe(p.apply_url) or _safe(p.url)):
+            own = p.source in _COMPANY_PAGES or _safe(p.apply_url)
+            links.append({"url": url, "where": "employer site" if own else p.source.capitalize()})
+    return links
+
+
+def _freshness(job: Job) -> str:
+    live = [p for p in job.postings if p.closed_at is None]
+    if not live:
+        return "Closed: the advert is gone"
+    latest = max(live, key=lambda p: p.last_seen)
+    where = "the employer's page" if latest.source in _COMPANY_PAGES else latest.source.capitalize()
+    return f"Seen on {where} {_ago(latest.last_seen)}"
+
+
+def _card(entry: Entry, rank: int | None = None) -> dict[str, Any]:
+    job, app = entry.job, entry.app
+    return summary(job) | {
+        "rank": rank,
+        "verdict": entry.verdict,
+        "result": entry.result,
+        "review": entry.review,
+        "skills": entry.fit.skills[:8],
+        "level": entry.fit.level.note,
+        "against": [*entry.fit.blockers, *entry.fit.against],
+        "unknown": entry.fit.unknown,
+        "links": _links(job),
+        "freshness": _freshness(job),
+        "is_open": entry.is_open,
+        "posted_ago": _ago(job.posted_at),
+        "app": app,
+        "due": bool(app and app.follow_up_on and app.follow_up_on <= date.today()),
+    }
+
+
+class Discovery:
+    """At most one search at a time, started from the page."""
+
+    def __init__(self, settings: Settings):
+        self.settings, self.lock, self.message = settings, threading.Lock(), ""
+
+    @property
+    def running(self) -> bool:
+        return self.lock.locked()
+
+    def start(self) -> str:
+        with shortlist.open_session(self.settings) as session:
+            last = session.scalar(select(func.max(SourceRun.finished_at)))
+        if last and datetime.now(UTC) - last.replace(tzinfo=UTC) < SEARCH_GAP:
+            return "Already searched within the last hour. Job boards block frequent requests."
+        if not self.lock.acquire(blocking=False):
+            return "A search is already running."
+        self.message = "Searching job boards. This takes about two minutes."
+        threading.Thread(target=self._work, daemon=True).start()
+        return self.message
+
+    def _work(self) -> None:
+        try:
+            report = service.discover(self.settings)
+            failed = [s for s, r in report["sources"].items() if r.get("errors")]
+            self.message = f"Found {report['new_jobs']} new jobs."
+            if failed:
+                self.message += f" Some sources had problems: {', '.join(failed)}."
+        except (SearchError, ProfileError) as exc:
+            self.message = str(exc)
+        except Exception:
+            log.exception("search from the page failed")
+            self.message = "The search failed. Details are in data/logs."
+        finally:
+            self.lock.release()
+
+
+def create_app(settings: Settings) -> Starlette:
+    env = Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=True)
+    env.globals |= {"views": VIEWS, "reasons": REASON_LABELS, "statuses": STATUS_LABELS}
+    finder = Discovery(settings)
+
+    def render(name: str, status: int = 200, **context: Any) -> HTMLResponse:
+        page = env.get_template(name).render(searching=finder.running, **context)
+        return HTMLResponse(page, status_code=status)
+
+    def home(request: Request) -> HTMLResponse:
+        view = request.query_params.get("view", "today")
+        view = view if view in VIEWS else "today"
+        query = request.query_params.get("q", "").strip()
+        digits = request.query_params.get("page", "1")
+        page = max(1, int(digits)) if digits.isdecimal() and len(digits) < 6 else 1
+        with shortlist.open_session(settings) as session:
+            entries, profile = shortlist.load_entries(settings, session)
+            quality = tracker.shortlist_quality(session)
+            total = 0
+            if view == "today":
+                chosen = shortlist.today_list(entries, settings.shortlist.size)
+                cards = [_card(e, i) for i, e in enumerate(chosen, 1)]
+            elif view == "saved":
+                cards = [_card(e) for e in entries if e.app and e.app.status == "saved"]
+            elif view == "applied":
+                hidden = ("saved", "not_interested")
+                tracked = [e for e in entries if e.app and e.app.status not in hidden]
+                tracked.sort(key=lambda e: (e.app.follow_up_on or date.max, e.job.id))
+                cards = [_card(e) for e in tracked]
+            else:
+                wanted = set(tokens(query))
+                found = [
+                    e
+                    for e in entries
+                    if wanted <= set(tokens(f"{e.job.title} {e.job.company}"))
+                    and (query or e.fit.title > 0.5)
+                ]
+                found.sort(key=lambda e: (not e.fit.shortlisted, -e.fit.score, e.job.id))
+                total = len(found)
+                cards = [_card(e) for e in found[(page - 1) * PER_PAGE : page * PER_PAGE]]
+            return render(
+                "list.html",
+                view=view,
+                cards=cards,
+                query=query,
+                page=page,
+                pages=-(-total // PER_PAGE),
+                total=total,
+                message=request.query_params.get("message") or finder.message,
+                has_profile=profile is not None,
+                has_search=any(s.active for s in load_searches(settings)),
+                stored=len(entries),
+                shortlisted=sum(e.for_today for e in entries),
+                waiting=len(shortlist.pending(entries)),
+                due=sum(_card(e)["due"] for e in entries if e.app),
+                quality=quality,
+            )
+
+    def detail(request: Request) -> HTMLResponse:
+        with shortlist.open_session(settings) as session:
+            entries, _ = shortlist.load_entries(settings, session)
+            job_id = request.path_params["job_id"]
+            entry = next((e for e in entries if e.job.id == job_id), None)
+            if entry is None:
+                return render("error.html", 404, text="That job is no longer stored.")
+            return render(
+                "job.html",
+                view="",
+                c=_card(entry),
+                description=plain_text(entry.job.description or ""),
+                message=request.query_params.get("message", ""),
+            )
+
+    def back(request: Request, form: Any, message: str = "") -> RedirectResponse:
+        target = str(form.get("next") or "/")
+        if not target.startswith("/") or target.startswith(("//", "/\\")):
+            target = "/"
+        if message:
+            joiner = "&" if "?" in target else "?"
+            target += joiner + urlencode({"message": message})
+        return RedirectResponse(target, status_code=303)
+
+    async def decide(request: Request) -> RedirectResponse:
+        form = await request.form()
+        return await run_in_threadpool(_decide, request, form)
+
+    def _decide(request: Request, form: Any) -> RedirectResponse:
+        job_id, action = request.path_params["job_id"], str(form.get("status", ""))
+        days = settings.shortlist.follow_up_days
+        rank = str(form.get("rank") or "")
+        with shortlist.open_session(settings) as session:
+            try:
+                if action == "undo":
+                    tracker.clear(session, job_id)
+                    return back(request, form, "Undone.")
+                if action == "followed_up":
+                    tracker.followed_up(session, job_id, days)
+                    return back(request, form, f"Noted. You'll be reminded again in {days} days.")
+                note = form.get("note")
+                tracker.set_status(
+                    session,
+                    job_id,
+                    action,
+                    reason=str(form.get("reason") or "") or None,
+                    note=str(note)[:2000] if note is not None else None,
+                    follow_up_days=days,
+                    shown_rank=int(rank) if rank.isdecimal() and len(rank) < 4 else None,
+                )
+            except tracker.TrackerError as exc:
+                return back(request, form, str(exc))
+        return back(request, form, f"Moved to {STATUS_LABELS[action].lower()}.")
+
+    async def check(request: Request) -> RedirectResponse:
+        form = await request.form()
+        outcome = await run_in_threadpool(check_open, settings, request.path_params["job_id"])
+        text = {
+            "open": "Still open: the advert is up.",
+            "closed": "This job has closed.",
+            "unknown": "The site gave no clear answer. Open the advert to check.",
+        }[outcome]
+        return back(request, form, text)
+
+    async def search_now(request: Request) -> RedirectResponse:
+        form = await request.form()
+        return back(request, form, await run_in_threadpool(finder.start))
+
+    def status(request: Request) -> JSONResponse:
+        return JSONResponse({"running": finder.running, "message": finder.message})
+
+    def config_problem(request: Request, exc: Exception) -> HTMLResponse:
+        return render("error.html", 500, text=str(exc))
+
+    app = Starlette(
+        routes=[
+            Route("/", home),
+            Route("/job/{job_id:int}", detail),
+            Route("/job/{job_id:int}/status", decide, methods=["POST"]),
+            Route("/job/{job_id:int}/check", check, methods=["POST"]),
+            Route("/search", search_now, methods=["POST"]),
+            Route("/search/status", status),
+            Mount("/static", StaticFiles(directory=HERE / "static")),
+        ],
+        middleware=[
+            Middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"]),
+            Middleware(SameSite),
+        ],
+        exception_handlers={SearchError: config_problem, ProfileError: config_problem},
+    )
+    return app
+
+
+STATUS_LABELS = {
+    "saved": "Saved", "applied": "Applied", "interviewing": "Interviewing", "offer": "Offer",
+    "rejected": "Rejected", "withdrawn": "Withdrawn", "not_interested": "Not for me",
+}  # fmt: skip
+REASON_LABELS = {
+    "role": "Wrong kind of work", "level": "Wrong level", "company": "Not this company",
+    "location": "Location", "pay": "Pay", "closed": "Already closed", "other": "Other",
+}  # fmt: skip
+
+
+class SameSite:
+    """Refuse changes sent from another website, and add protective headers."""
+
+    def __init__(self, app: Any):
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"]}
+        origin = headers.get("origin")
+        foreign = origin is not None and urlsplit(origin).netloc != headers.get("host")
+        foreign = foreign or headers.get("sec-fetch-site") in ("cross-site", "same-site")
+        if scope["method"] not in ("GET", "HEAD") and foreign:
+            return await PlainTextResponse("Refused", 403)(scope, receive, send)
+
+        async def send_secured(message: Any) -> None:
+            if message["type"] == "http.response.start":
+                message["headers"] = [
+                    *message["headers"],
+                    (b"content-security-policy", _CSP.encode()),
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"referrer-policy", b"same-origin"),
+                ]
+            await send(message)
+
+        await self.app(scope, receive, send_secured)
+
+
+def _refresh(settings: Settings) -> None:
+    try:
+        shortlist.refresh(settings)
+    except Exception:
+        log.exception("could not update text similarity")
+
+
+def serve(settings: Settings, port: int, browser: bool = True) -> None:
+    url = f"http://127.0.0.1:{port}/"
+    with socket.socket() as probe:
+        taken = probe.connect_ex(("127.0.0.1", port)) == 0
+    if taken:
+        print(f"Port {port} is in use. If getajob is already open, go to {url}")
+        print("Otherwise choose another port: getajob open --port 8766")
+        if browser:
+            webbrowser.open(url)
+        return
+    threading.Thread(target=_refresh, args=(settings,), daemon=True).start()
+    if browser:
+        threading.Timer(1.0, webbrowser.open, args=(url,)).start()
+    print(f"Your shortlist is at {url}  (Ctrl+C to stop)")
+    uvicorn.run(create_app(settings), host="127.0.0.1", port=port, log_level="warning")

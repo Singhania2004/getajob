@@ -1,0 +1,51 @@
+{% macro verdict(c) %}
+{% if c.app %}<span class="tag tracked">{{ statuses[c.app.status] }}</span>
+{% elif not c.is_open %}<span class="tag skip">Closed</span>
+{% elif c.verdict == "apply" %}<span class="tag apply">Worth applying</span>
+{% elif c.verdict == "maybe" %}<span class="tag maybe">Maybe</span>
+{% elif c.verdict == "skip" %}<span class="tag skip">Skip</span>
+{% else %}<span class="tag">Not reviewed yet</span>{% endif %}
+{% endmacro %}
+
+{% macro facts(c) %}
+<ul class="facts">
+  <li>{{ c.locations | join("; ") if c.locations else "Location not stated" }}</li>
+  {% if c.work_mode %}<li>{{ {"onsite": "On-site"}.get(c.work_mode, c.work_mode | capitalize) }}</li>{% endif %}
+  {% for t in c.employment_types or [] %}<li>{{ t | replace("_", "-") | capitalize }}</li>{% endfor %}
+  <li>{{ c.salary or "Pay not stated" }}</li>
+  <li>{{ c.level | capitalize if c.level else "Experience not stated" }}</li>
+  {% if c.posted_ago %}<li>Posted {{ c.posted_ago }}</li>{% endif %}
+</ul>
+{% endmacro %}
+
+{% macro actions(c, next) %}
+<div class="actions">
+  {% if c.links %}
+  <a class="primary" href="{{ c.links[0].url }}" target="_blank" rel="noopener noreferrer" data-apply="{{ c.id }}">Open application<span class="where"> on {{ c.links[0].where }}</span></a>
+  {% endif %}
+  {% if c.app %}
+    {% if c.due %}<form method="post" action="/job/{{ c.id }}/status"><input type="hidden" name="next" value="{{ next }}"><button name="status" value="followed_up">I followed up</button></form>{% endif %}
+    <form method="post" action="/job/{{ c.id }}/status" class="inline">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label>Status <select name="status">
+        {% for key, label in statuses.items() %}<option value="{{ key }}" {% if key == c.app.status %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></label>
+      <button>Update</button>
+      <button name="status" value="undo" class="quiet" data-undo>Remove from list</button>
+    </form>
+  {% else %}
+    <form method="post" action="/job/{{ c.id }}/status">
+      <input type="hidden" name="next" value="{{ next }}"><input type="hidden" name="rank" value="{{ c.rank or '' }}">
+      <button name="status" value="saved">Save</button>
+      <button name="status" value="applied" id="applied-{{ c.id }}">I applied</button>
+    </form>
+    <details class="pass">
+      <summary>Not for me</summary>
+      <form method="post" action="/job/{{ c.id }}/status">
+        <input type="hidden" name="next" value="{{ next }}"><input type="hidden" name="rank" value="{{ c.rank or '' }}"><input type="hidden" name="status" value="not_interested">
+        {% for key, label in reasons.items() %}<button name="reason" value="{{ key }}">{{ label }}</button>{% endfor %}
+      </form>
+    </details>
+  {% endif %}
+</div>
+{% endmacro %}

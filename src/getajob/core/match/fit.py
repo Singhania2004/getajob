@@ -1,0 +1,198 @@
+"""Check one job against one search and the profile, without an LLM.
+
+``blockers`` come only from what the user stated as a rule. ``against`` are doubts, partly based
+on assumptions, so they keep a job off the shortlist but never hide it. ``unknown`` lists what
+the posting does not say.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any
+
+from getajob.core.jobs.models import Job
+from getajob.core.jobs.store import dedupe_key, tokens
+from getajob.core.match.level import LevelFit, level_fit, title_level
+from getajob.core.match.places import LocationFit, covered_by, is_remote, location_fit
+from getajob.core.profile.schema import Profile
+from getajob.core.search.schema import JobSearch
+
+_PER_YEAR = {"hour": 2080, "day": 260, "week": 52, "month": 12, "year": 1}
+_WEIGHTS = {"title": 35, "skills": 25, "similarity": 15, "location": 15, "freshness": 10}
+# Used when the posting does not say: missing facts must not lift a job above a well-described one.
+_UNSAID = {"skills": 0.35, "similarity": 0.4, "freshness": 0.4}
+OLD_AFTER_DAYS = 45
+
+
+@dataclass
+class Fit:
+    score: float
+    title: float
+    location: LocationFit
+    level: LevelFit
+    skills: list[str] = field(default_factory=list)
+    blockers: list[str] = field(default_factory=list)
+    against: list[str] = field(default_factory=list)
+    unknown: list[str] = field(default_factory=list)
+
+    @property
+    def shortlisted(self) -> bool:
+        return self.title > 0.5 and not self.blockers and not self.against
+
+
+def title_match(title: str, roles: list[str]) -> float:
+    """Best share of a role's words found in the title (0 to 1)."""
+    words = set(tokens(title))
+    shares = [len(words & set(t)) / len(set(t)) for r in roles if (t := tokens(r))]
+    return max(shares, default=0.0)
+
+
+def plausible(
+    title: str, locations: list[str], work_mode: str | None, searches: list[JobSearch]
+) -> bool:
+    """Worth storing at all? Used for company boards, which list every job they have."""
+    return any(
+        title_match(title, s.roles) >= 0.5
+        and location_fit(locations, work_mode, s).status != "elsewhere"
+        for s in searches
+    )
+
+
+def profile_skills(profile: Profile | None) -> list[str]:
+    if profile is None:
+        return []
+    names = [s.name for s in profile.skills] + [t for p in profile.projects for t in p.tech]
+    return list({n.casefold(): n for n in reversed(names)}.values())[::-1]
+
+
+def matched_skills(names: list[str], text: str) -> list[str]:
+    found, folded = [], text.casefold()
+    for name in names:
+        if name.casefold() not in folded:
+            continue
+        # Very short names ("C", "Go", "R") collide with ordinary words unless the case matches.
+        flags = 0 if len(name) <= 2 else re.I
+        if re.search(rf"(?<![\w+#-]){re.escape(name)}(?![\w+#-])", text, flags):
+            found.append(name)
+    return found
+
+
+def yearly_pay(job: Job) -> tuple[float, str] | None:
+    """The most the posting offers, per year."""
+    amount = job.salary_max or job.salary_min
+    if not (amount and job.salary_currency and job.salary_period):
+        return None
+    return amount * _PER_YEAR[job.salary_period], job.salary_currency
+
+
+def employment(job: Job) -> list[str]:
+    kinds = list(job.employment_types)
+    if title_level(job.title, []) == "student" and "internship" not in kinds:
+        kinds.append("internship")
+    return kinds
+
+
+def _check_choice(fit: Fit, choice: Any, have: list[str], label: str) -> None:
+    if not (choice and choice.values):
+        return
+    wanted = {str(v).casefold() for v in choice.values}
+    if not have:
+        fit.unknown.append(f"{label} not stated")
+    elif not wanted & {h.casefold() for h in have}:
+        reason = f"{label}: {', '.join(have).replace('_', ' ')}"
+        (fit.blockers if choice.strength == "must" else fit.against).append(reason)
+
+
+def _check_pay(fit: Fit, job: Job, search: JobSearch) -> None:
+    rule = search.salary
+    if not (rule and rule.minimum):
+        return
+    if covered_by(rule.except_locations, job.locations):
+        return
+    if "remote" in rule.except_work_modes and is_remote(job.locations, job.work_mode):
+        return
+    if job.work_mode in rule.except_work_modes or set(employment(job)) & set(rule.except_types):
+        return
+    floor = rule.minimum * _PER_YEAR[rule.period]
+    offer = yearly_pay(job)
+    needs = f"{rule.currency} {rule.minimum:,.0f} per {rule.period}"
+    if offer is None or offer[1] != rule.currency:
+        fit.unknown.append(f"pay not stated; your minimum here is {needs}")
+    elif offer[0] < floor:
+        reason = f"pays below your minimum of {needs}"
+        (fit.blockers if rule.strength == "must" else fit.against).append(reason)
+
+
+def _check_exclusions(fit: Fit, job: Job, search: JobSearch) -> None:
+    company = dedupe_key(job.company, "")
+    if any(company == dedupe_key(c, "") for c in search.exclude_companies):
+        fit.blockers.append(f"you excluded {job.company}")
+    if not search.exclude_keywords:
+        return
+    text = f" {' '.join(tokens(f'{job.title} {job.description or ""}'))} "
+    for keyword in search.exclude_keywords:
+        if f" {' '.join(tokens(keyword))} " in text:
+            fit.blockers.append(f"mentions '{keyword}', which you excluded")
+
+
+def evaluate(
+    job: Job,
+    search: JobSearch,
+    skills: list[str],
+    similarity: float | None = None,
+    today: date | None = None,
+) -> Fit:
+    title = title_match(job.title, search.roles)
+    place = location_fit(job.locations, job.work_mode, search)
+    level = level_fit(search, job.title, job.experience, job.description)
+    fit = Fit(0, title, place, level)
+    if title <= 0.5:
+        fit.against.append("title differs from your roles")
+    if place.status == "elsewhere":
+        firm = search.locations.strength == "must"
+        (fit.blockers if firm else fit.against).append("outside the places you listed")
+    elif place.status == "unknown":
+        fit.unknown.append("location unclear")
+    if level.status in ("too_senior", "too_junior"):
+        firm = search.seniority.strength == "must"
+        reason = f"{level.status.replace('_', ' ')}: {level.note}"
+        (fit.blockers if firm else fit.against).append(reason)
+    elif level.status == "unknown":
+        fit.unknown.append("experience not stated")
+    _check_choice(fit, search.employment_types, employment(job), "employment type")
+    remote = is_remote(job.locations, job.work_mode)
+    _check_choice(
+        fit, search.work_modes, ["remote"] if remote else [job.work_mode] if job.work_mode else [],
+        "work mode",
+    )  # fmt: skip
+    if search.companies and search.companies.strength == "must":
+        _check_choice(fit, search.companies, [job.company], "company")
+    _check_pay(fit, job, search)
+    _check_exclusions(fit, job, search)
+    if not job.description:
+        fit.unknown.append("no description yet")
+    age = (today or date.today()) - job.posted_at if job.posted_at else None
+    if age and age.days > OLD_AFTER_DAYS:
+        fit.unknown.append(f"posted {age.days} days ago; may be filled")
+
+    fit.skills = matched_skills(skills, f"{job.title}\n{job.description or ''}")
+    parts: dict[str, float | None] = {
+        "title": title,
+        "skills": min(1.0, len(fit.skills) / 6) if job.description else None,
+        "similarity": similarity,
+        "location": {"match": 1 / (1 + place.rank / 2), "unknown": 0.4, "elsewhere": 0.0}[
+            place.status
+        ],
+        "freshness": max(0.0, 1 - age.days / 30) if age else None,
+    }
+    total = sum(w * (_UNSAID[k] if parts[k] is None else parts[k]) for k, w in _WEIGHTS.items())
+    total /= sum(_WEIGHTS.values())
+    total *= {"stretch": 0.85, "too_senior": 0.5, "too_junior": 0.5}.get(level.status, 1)
+    if search.companies and job.company.casefold() in {
+        c.casefold() for c in search.companies.values
+    }:
+        total += 0.1
+    fit.score = round(total, 4)
+    return fit

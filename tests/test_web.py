@@ -1,0 +1,91 @@
+import pytest
+from sqlalchemy import select
+from starlette.testclient import TestClient
+
+from getajob.core import shortlist
+from getajob.core.db import migrate
+from getajob.core.jobs.models import JobPosting, SourceRun
+from getajob.web import app as web
+from test_shortlist import raw, ready, review, store  # noqa: F401
+
+
+@pytest.fixture
+def client(ready):  # noqa: F811
+    with TestClient(web.create_app(ready), base_url="http://127.0.0.1:8765") as c:
+        yield c
+
+
+def test_empty_start_says_what_to_do(settings):
+    migrate(settings)
+    with TestClient(web.create_app(settings), base_url="http://127.0.0.1:8765") as c:
+        assert "Build my profile" in c.get("/").text
+
+
+def test_today_shows_reasons_and_the_link(client, ready):  # noqa: F811
+    [job_id] = store(ready, raw("1"))
+    shortlist.save_reviews(ready, [review(job_id)])
+    page = client.get("/").text
+    assert "Worth applying" in page and 'href="https://x.test/1"' in page
+    assert "Pay not stated" in page
+    detail = client.get(f"/job/{job_id}").text
+    assert "1 year of experience" in detail and "Score 100 of 100" in detail
+
+
+def test_decisions_move_jobs_between_lists(client, ready):  # noqa: F811
+    [job_id] = store(ready, raw("1"))
+    url = f"/job/{job_id}/status"
+    assert "Moved to saved" in client.post(url, data={"status": "saved", "rank": "1"}).text
+    assert "Hospital 1" in client.get("/?view=saved").text
+    client.post(url, data={"status": "applied"})
+    assert "Hospital 1" in client.get("/?view=applied").text
+    client.post(url, data={"status": "applied", "note": "Spoke to Sam"})
+    assert "Spoke to Sam" in client.get(f"/job/{job_id}").text
+    client.post(url, data={"status": "undo"})
+    assert "Hospital 1" in client.get("/").text
+    assert "Unknown status" in client.post(url, data={"status": "nonsense"}).text
+
+
+def test_hostile_adverts_are_harmless(client, ready):  # noqa: F811
+    evil = "<script>alert(1)</script>"
+    [job_id] = store(ready, raw("1", company=evil, description=evil))
+    with shortlist.open_session(ready) as session:
+        session.scalars(select(JobPosting)).one().url = "javascript:alert(1)"
+        session.commit()
+    for path in ("/", f"/job/{job_id}", "/?view=all"):
+        reply = client.get(path)
+        assert evil not in reply.text and "javascript:" not in reply.text
+        assert "script-src 'self'" in reply.headers["content-security-policy"]
+
+
+def test_other_websites_cannot_make_changes(client, ready):  # noqa: F811
+    [job_id] = store(ready, raw("1"))
+    url = f"/job/{job_id}/status"
+    for headers in ({"origin": "https://evil.test"}, {"sec-fetch-site": "cross-site"}):
+        assert client.post(url, data={"status": "saved"}, headers=headers).status_code == 403
+    assert client.get("/", headers={"host": "evil.test"}).status_code == 400
+    away = client.post(url, data={"status": "saved", "next": "//evil.test"}, follow_redirects=False)
+    assert away.headers["location"].startswith("/?")
+
+
+def test_search_button_is_limited(client, ready, monkeypatch):  # noqa: F811
+    calls = []
+    report = {"new_jobs": 0, "sources": {}}
+    monkeypatch.setattr(web.service, "discover", lambda s: calls.append(1) or report)
+    with shortlist.open_session(ready) as session:
+        session.add(SourceRun(source="x", task_key="k", status="ok"))
+        session.commit()
+    assert "within the last hour" in client.post("/search").text and calls == []
+
+
+def test_all_jobs_search_paging_and_bad_input(client, ready):  # noqa: F811
+    store(ready, *(raw(str(i)) for i in range(35)), raw("x", title="Porter"))
+    assert "Page 1 of 2" in client.get("/?view=all").text
+    assert "Porter" in client.get("/?view=all&q=porter").text
+    assert client.get("/?view=all&page=zzz").status_code == 200
+    assert client.get("/job/99999").status_code == 404
+
+
+def test_broken_searches_file_is_explained(client, ready):  # noqa: F811
+    ready.searches_path.write_text("- name: x\n", encoding="utf-8")
+    reply = client.get("/")
+    assert reply.status_code == 500 and "searches.yaml" in reply.text

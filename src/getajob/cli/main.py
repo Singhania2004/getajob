@@ -1,0 +1,182 @@
+"""Command-line interface. `getajob open` is the one most people need."""
+
+from __future__ import annotations
+
+import json
+
+import typer
+
+from getajob.config import ConfigError, get_settings
+from getajob.core import shortlist
+from getajob.core.db import migrate
+from getajob.core.health import check_health
+from getajob.core.jobs import service as jobs
+from getajob.core.profile import ingest, store
+from getajob.core.search.questions import review
+from getajob.core.search.store import SearchError, load_searches
+from getajob.logging_setup import configure_logging
+
+app = typer.Typer(help="Personal AI job-search agent.", no_args_is_help=True)
+profile_app = typer.Typer(help="Candidate profile.", no_args_is_help=True)
+app.add_typer(profile_app, name="profile")
+
+
+def _settings():
+    try:
+        return get_settings()
+    except ConfigError as exc:
+        typer.secho(f"Config error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+
+
+@app.command()
+def init() -> None:
+    """Create the data directory and upgrade the database schema."""
+    settings = _settings()
+    configure_logging(settings)
+    migrate(settings)
+    typer.echo(f"Database ready at {settings.db_path}")
+
+
+@app.command()
+def health() -> None:
+    """Print a JSON health report. Exit code 1 unless status is ok."""
+    report = check_health(_settings())
+    typer.echo(json.dumps(report, indent=2))
+    if report["status"] != "ok":
+        raise typer.Exit(code=1)
+
+
+@profile_app.command("ingest")
+def profile_ingest() -> None:
+    """Refresh the resume, GitHub and portfolio text used as evidence."""
+    settings = _settings()
+    configure_logging(settings)
+    failed = False
+    for reader in (ingest.ingest_resume, ingest.ingest_github, ingest.ingest_portfolio):
+        try:
+            result = reader(settings)
+            typer.echo(f"{result['source']}: {result['chars']} chars from {result['origin']}")
+        except ingest.IngestError as exc:
+            failed = True
+            typer.secho(str(exc), fg=typer.colors.RED, err=True)
+    if failed:
+        raise typer.Exit(code=1)
+
+
+@profile_app.command("check")
+def profile_check() -> None:
+    """Validate profile.yaml after editing it by hand, and record the edit."""
+    settings = _settings()
+    configure_logging(settings)
+    migrate(settings)
+    try:
+        profile, version = store.load_profile(settings)
+    except store.ProfileError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+    if profile is None:
+        typer.echo("No profile yet. Ask Claude to build it.")
+        raise typer.Exit(code=1)
+    typer.echo(
+        f"OK, version {version}: {len(profile.skills)} skills, {len(profile.experience)} jobs, "
+        f"{len(profile.projects)} projects ({settings.profile_path})"
+    )
+
+
+@app.command("searches")
+def searches_cmd() -> None:
+    """List saved job searches, validating searches.yaml."""
+    settings = _settings()
+    try:
+        searches = load_searches(settings)
+    except SearchError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+    if not searches:
+        typer.echo("No searches yet. Tell Claude what kind of job you want.")
+    for s in searches:
+        missing = [f for q in review(s)["ask_now"] for f in q["fields"]]
+        state = "paused" if not s.active else f"missing {missing}" if missing else "ready"
+        typer.echo(f"{s.id}: {', '.join(s.roles)} ({state})")
+
+
+@app.command()
+def discover(
+    search: str | None = typer.Option(None, help="Search id. Default: all active searches."),
+    source: list[str] | None = typer.Option(None, help="Only this source; repeatable."),
+) -> None:
+    """Fetch new jobs. Suitable for a scheduler: needs no Claude."""
+    settings = _settings()
+    configure_logging(settings)
+    migrate(settings)
+    try:
+        report = jobs.discover(settings, search, source or None)
+    except (SearchError, ConfigError) as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(json.dumps(report, indent=2, ensure_ascii=False))
+
+
+@app.command("jobs")
+def jobs_cmd(
+    search: str | None = typer.Option(None, help="Search id."),
+    query: str | None = typer.Option(None, help="Job title to look for."),
+    company: str | None = typer.Option(None),
+    limit: int = typer.Option(20),
+) -> None:
+    """List stored open jobs."""
+    settings = _settings()
+    configure_logging(settings)
+    migrate(settings)
+    try:
+        found = jobs.list_jobs(settings, search, query=query, company=company, limit=limit)
+    except SearchError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"{found['total']} jobs")
+    for j in found["jobs"]:
+        place = "; ".join(j.get("locations", [])) or "?"
+        extra = " | ".join(j[k] for k in ("work_mode", "experience", "salary") if k in j)
+        typer.echo(f"{j['id']:>5}  {j['title']} - {j['company']} ({place}) {extra}")
+        for url in j.get("urls", {}).values():
+            typer.echo(f"       {url}")
+
+
+@app.command("open")
+def open_cmd(
+    port: int = typer.Option(8765, help="Local port."),
+    browser: bool = typer.Option(True, help="Open the page in your browser."),
+) -> None:
+    """Open your shortlist in the browser. Runs only on this computer; Ctrl+C stops it."""
+    settings = _settings()
+    configure_logging(settings)
+    migrate(settings)
+    from getajob.web.app import serve
+
+    serve(settings, port, browser)
+
+
+@app.command()
+def prune(
+    apply: bool = typer.Option(False, "--apply", help="Remove them. A backup is made first."),
+) -> None:
+    """Show, and with --apply remove, stored jobs unrelated to every saved search."""
+    settings = _settings()
+    configure_logging(settings)
+    migrate(settings)
+    try:
+        report = shortlist.prune(settings, apply)
+    except SearchError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(json.dumps(report, indent=2, ensure_ascii=False))
+
+
+@app.command("mcp")
+def mcp_cmd() -> None:
+    """Run the MCP server over stdio (launched by Claude Desktop / Claude Code)."""
+    _settings()
+    from getajob.mcp.server import run
+
+    run()

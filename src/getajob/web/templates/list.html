@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% import "parts.html" as p with context %}
+{% block title %}{{ views[view] }} · getajob{% endblock %}
+{% block body %}
+<h1>{{ views[view] }}</h1>
+
+{% if view == "today" %}
+  {% if not has_profile %}<p class="hint">Start by telling Claude: <q>Build my profile from my resume.</q></p>
+  {% elif not has_search %}<p class="hint">Tell Claude what kind of job you want, in your own words. Your list appears here after that.</p>
+  {% else %}
+  <p class="lead">{% if cards %}The best {{ cards | length }} of {{ shortlisted }} jobs that pass your rules, out of {{ stored }} stored.{% endif %}</p>
+  {% if waiting %}<p class="hint">{{ waiting }} {{ "job has" if waiting == 1 else "jobs have" }} not been reviewed and {{ "is" if waiting == 1 else "are" }} ranked by simple rules only. Tell Claude: <q>Review my new jobs.</q></p>{% endif %}
+  {% endif %}
+{% elif view == "all" %}
+  <form class="search" role="search">
+    <input type="hidden" name="view" value="all">
+    <label for="q">Title or company</label>
+    <input id="q" name="q" type="search" value="{{ query }}">
+    <button>Search</button>
+  </form>
+  <p class="lead">{{ total }} jobs{% if not query %} with a title like the roles you want. Search to look through everything stored{% endif %}.</p>
+{% endif %}
+
+{% if cards %}
+<ol class="jobs">
+  {% for c in cards %}
+  <li class="job">
+    <div class="top">{{ p.verdict(c) }}{% if c.due %}<span class="tag maybe">Follow up now</span>{% endif %}</div>
+    <h2><a href="/job/{{ c.id }}">{{ c.title }}</a></h2>
+    <p class="company">{{ c.company }}</p>
+    {{ p.facts(c) }}
+    {% if c.review %}<p>{{ c.review.summary }}</p>
+    {% elif c.skills %}<p>Mentions your skills: {{ c.skills | join(", ") }}.</p>{% endif %}
+    {% if c.review and c.review.gaps %}<p class="muted">You may be missing: {{ c.review.gaps | join("; ") }}</p>{% endif %}
+    {% if c.against %}<p class="muted">Against: {{ c.against | join("; ") }}</p>{% endif %}
+    <p class="muted">{{ c.freshness }}{% if c.app and c.app.applied_on %} · Applied {{ c.app.applied_on.strftime("%d %b %Y") }}{% endif %}{% if c.app and c.app.follow_up_on %} · Follow up {{ c.app.follow_up_on.strftime("%d %b") }}{% endif %}</p>
+    {{ p.actions(c, "/?view=" ~ view ~ ("&page=" ~ page if page > 1 else "") ~ ("&q=" ~ (query | urlencode) if query else "")) }}
+  </li>
+  {% endfor %}
+</ol>
+{% elif view == "today" and has_profile and has_search %}
+<p>Nothing left for today. Choose Find new jobs, or browse <a href="/?view=all">all jobs</a>.</p>
+{% elif view == "saved" %}<p>Jobs you save appear here.</p>
+{% elif view == "applied" %}<p>Jobs you mark as applied appear here, with a reminder to follow up.</p>
+{% elif view == "all" %}<p>No jobs match.</p>
+{% endif %}
+
+{% if view == "all" and pages > 1 %}
+<nav class="pager" aria-label="Pages">
+  {% if page > 1 %}<a href="/?view=all&q={{ query | urlencode }}&page={{ page - 1 }}">Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="/?view=all&q={{ query | urlencode }}&page={{ page + 1 }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% if view == "today" and quality.decided %}<p class="muted">So far you kept {{ quality.kept }} of the {{ quality.decided }} top-10 jobs you decided on.</p>{% endif %}
+{% endblock %}

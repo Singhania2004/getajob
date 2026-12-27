@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "getajob": {
+      "command": ".venv/Scripts/python.exe",
+      "args": ["-m", "getajob", "mcp"]
+    }
+  }
+}
