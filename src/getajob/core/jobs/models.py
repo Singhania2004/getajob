@@ -114,6 +114,18 @@ class QuickReadRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class DraftRow(Base):
+    """Claude's checked draft for one application, and what the user approved."""
+
+    __tablename__ = "application_drafts"
+
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
+    content: Mapped[dict[str, Any]] = mapped_column(JSON)
+    final: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Application(Base):
     """What the user decided about a job, and how it is going."""
 

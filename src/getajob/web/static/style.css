@@ -65,3 +65,12 @@ dd { margin: 0; }
 blockquote { margin: .25rem 0; padding-left: .8rem; border-left: 3px solid var(--line); color: var(--muted); }
 .advert { white-space: pre-wrap; }
 .pager { justify-content: center; align-items: center; }
+.filters { margin: .75rem 0; }
+.filters summary { display: inline-block; }
+.filters form { margin-top: .6rem; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.filters fieldset { border: 0; margin: 0 0 .6rem; padding: 0; }
+.filters label { display: inline-block; margin: .2rem 1rem .2rem 0; }
+.row { margin-bottom: .6rem; }
+.change { margin: .8rem 0; padding-left: .8rem; border-left: 3px solid var(--line); }
+.change p { margin: .2rem 0 0; }
+.full textarea { width: 100%; box-sizing: border-box; }

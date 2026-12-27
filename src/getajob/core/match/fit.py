@@ -16,6 +16,7 @@ from typing import Any
 from getajob.core.jobs.models import Job
 from getajob.core.jobs.store import dedupe_key, tokens
 from getajob.core.match.level import LevelFit, level_fit, title_level
+from getajob.core.match.mode import work_mode
 from getajob.core.match.places import LocationFit, covered_by, is_remote, location_fit
 from getajob.core.profile.schema import Profile
 from getajob.core.search.schema import JobSearch
@@ -46,6 +47,16 @@ class Fit:
     @property
     def objections(self) -> list[str]:
         return [*self.blockers, *self.ruled_out, *self.against]
+
+
+def wishes(fit: Fit) -> tuple[str, str]:
+    """Rate place, pay and job type by rule, so an edited search never needs a new review."""
+    if fit.objections:
+        return "weak", f"Against your wishes: {'; '.join(fit.objections)}."
+    open_points = [u for u in fit.unknown if u.startswith("pay") or "location" in u]
+    if open_points:
+        return "unknown", f"Not settled: {'; '.join(open_points)}."
+    return "strong", "Nothing about the place, pay or job type goes against what you asked for."
 
 
 def title_match(title: str, roles: list[str]) -> float:
@@ -117,9 +128,9 @@ def _check_pay(fit: Fit, job: Job, search: JobSearch) -> None:
         return
     if covered_by(rule.except_locations, job.locations):
         return
-    if "remote" in rule.except_work_modes and is_remote(job.locations, job.work_mode):
+    if "remote" in rule.except_work_modes and is_remote(job.locations, work_mode(job)):
         return
-    if job.work_mode in rule.except_work_modes or set(employment(job)) & set(rule.except_types):
+    if work_mode(job) in rule.except_work_modes or set(employment(job)) & set(rule.except_types):
         return
     floor = rule.minimum * _PER_YEAR[rule.period]
     offer = yearly_pay(job)
@@ -151,7 +162,7 @@ def evaluate(
     today: date | None = None,
 ) -> Fit:
     title = title_match(job.title, search.roles)
-    place = location_fit(job.locations, job.work_mode, search)
+    place = location_fit(job.locations, work_mode(job), search)
     level = level_fit(search, job.title, job.experience, job.description)
     fit = Fit(0, title, place, level)
     if place.status == "elsewhere":
@@ -166,11 +177,9 @@ def evaluate(
     elif level.status == "unknown":
         fit.unknown.append("experience not stated")
     _check_choice(fit, search.employment_types, employment(job), "employment type")
-    remote = is_remote(job.locations, job.work_mode)
-    _check_choice(
-        fit, search.work_modes, ["remote"] if remote else [job.work_mode] if job.work_mode else [],
-        "work mode",
-    )  # fmt: skip
+    remote = is_remote(job.locations, work_mode(job))
+    mode = "remote" if remote else work_mode(job)
+    _check_choice(fit, search.work_modes, [mode] if mode else [], "work mode")
     if search.companies and search.companies.strength == "must":
         _check_choice(fit, search.companies, [job.company], "company")
     _check_pay(fit, job, search)

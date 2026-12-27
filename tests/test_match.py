@@ -5,6 +5,7 @@ import pytest
 from getajob.core.jobs.models import Job
 from getajob.core.match.fit import evaluate, matched_skills, plausible
 from getajob.core.match.level import level_fit, title_level, years_wanted
+from getajob.core.match.mode import maybe_remote, work_mode
 from getajob.core.match.places import covered_by, display_place, location_fit
 from getajob.core.search.schema import JobSearch
 
@@ -167,3 +168,23 @@ def test_plausible_keeps_doubtful_jobs():
 
 def test_an_odd_title_does_not_rule_a_job_out():
     assert evaluate(job(title="Insights Associate"), search(), []).eligible
+
+
+@pytest.mark.parametrize(
+    ("text", "mode", "maybe"),
+    [
+        ("**Work Mode:** Remote", "remote", False),
+        ("Work Location: Hybrid remote in Leeds", "hybrid", False),
+        ("Work mode: Remote (with occasional office visits)", "hybrid", False),
+        ("Work Location: In person", "onsite", False),
+        ("Work type: no remote work", None, False),
+        ("This role can be remote.", None, True),
+        ("Onsite internship (No remote options)", None, False),
+        ("Implement remote diagnostics for pumps.", None, False),
+    ],
+)
+def test_work_mode_from_the_advert(text, mode, maybe):
+    advert = job(description=f"Intro.\n{text}\nMore.", work_mode=None)
+    assert work_mode(advert) == mode
+    assert bool(maybe_remote(advert)) == maybe
+    assert work_mode(job(description=text, work_mode="onsite")) == "onsite"

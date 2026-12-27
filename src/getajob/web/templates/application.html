@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Application for {{ a.title }} · getajob{% endblock %}
+{% block body %}
+<article class="job full">
+  <h1>Application: {{ a.title }}</h1>
+  <p class="company"><a href="/job/{{ a.job_id }}">{{ a.company }}</a></p>
+  {% if a.outdated %}
+  <p class="notice">Your profile or the advert changed after this was written. Tell Claude: “Prepare my application for job {{ a.job_id }}.”</p>
+  {% else %}
+  {% if a.approved %}
+  <h2>Your files</h2>
+  <ul>{% for name, label in a.files.items() %}<li><a href="/job/{{ a.job_id }}/file/{{ name }}">{{ label }}</a></li>{% endfor %}</ul>
+  <p class="muted">The resume is {{ a.pages }} page{{ "s" if a.pages != 1 }}. Nothing has been sent: you apply on the employer's site.</p>
+  {% else %}
+  <p>Check the changes, edit the letter if you like, then make the files. Nothing is sent anywhere.</p>
+  {% endif %}
+  <form method="post" action="/job/{{ a.job_id }}/application">
+    <h2>Resume</h2>
+    <p>Projects shown: {{ a.changes.projects | join(", ") or "none" }}.</p>
+    {% if a.changes.reworded %}<p class="muted">Untick a line to keep your own wording.</p>
+    {% for r in a.changes.reworded %}
+    <div class="change"><input type="hidden" name="line" value="{{ r.id }}">
+      <label><input type="checkbox" name="use" value="{{ r.id }}" {% if r.kept %}checked{% endif %}> {{ r.after }}</label>
+      <p class="muted">Yours ({{ r.where }}): {{ r.before }}</p></div>
+    {% endfor %}{% else %}<p>No line was reworded.</p>{% endif %}
+    {% for label, items in [("Lines left out", a.changes.lines_left_out), ("Projects left out", a.changes.projects_left_out), ("Skills left out", a.changes.skills_left_out)] %}
+    {% if items %}<details><summary>{{ label }} ({{ items | length }})</summary><ul>{% for x in items %}<li>{{ x }}</li>{% endfor %}</ul></details>{% endif %}
+    {% endfor %}
+    <h2><label for="letter">Cover letter</label></h2>
+    <textarea id="letter" name="letter" rows="18" maxlength="8000">{{ a.letter }}</textarea>
+    <h2><label for="message">Message to ask for a referral</label></h2>
+    <textarea id="message" name="message" rows="6" maxlength="2000">{{ a.message }}</textarea>
+    <p><button class="primary">{{ "Make the files again" if a.approved else "Approve and make the files" }}</button></p>
+  </form>
+  {% if a.prep %}<h2>Interview questions to expect</h2>
+  <p class="muted">Guesses based on the advert.</p>
+  <dl>{% for p in a.prep %}<dt>{{ p.question }}</dt><dd>{{ p.answer_from.text }}<blockquote>{{ p.job_quote }}</blockquote></dd>{% endfor %}</dl>{% endif %}
+  {% endif %}
+</article>
+{% endblock %}

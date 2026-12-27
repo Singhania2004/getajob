@@ -36,6 +36,15 @@ def discover(
     return report
 
 
+def fetch_descriptions(settings: Settings) -> dict[str, Any]:
+    """Fill in missing adverts, the most wanted places first."""
+    fetched = discovery.fetch_descriptions(
+        settings, [s for s in load_searches(settings) if s.active]
+    )
+    shortlist.refresh(settings)
+    return {"descriptions": fetched, "progress": shortlist.get_shortlist(settings)["progress"]}
+
+
 def list_jobs(settings: Settings, search_id: str | None = None, **filters: Any) -> dict[str, Any]:
     search = _find(settings, search_id) if search_id else None
     engine = make_engine(settings)

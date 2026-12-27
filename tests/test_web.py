@@ -97,3 +97,14 @@ def test_broken_searches_file_is_explained(client, ready):  # noqa: F811
     ready.searches_path.write_text("- name: x\n", encoding="utf-8")
     reply = client.get("/")
     assert reply.status_code == 500 and "searches.yaml" in reply.text
+
+
+def test_filters_are_applied_and_remembered(client, ready):  # noqa: F811
+    store(ready, raw("1"), raw("2", locations=["London, UK"]))
+    page = client.get("/", params={"view": "all", "f": "1", "where": "Leeds, UK"}).text
+    assert "Hospital 1" in page and "Hospital 2" not in page and "1 jobs hidden" in page
+    assert "Hospital 2" not in client.get("/?view=waiting").text
+    assert "Hospital 2" in client.get("/?view=waiting&f=1").text
+    assert "Hospital 2" in client.get("/?view=waiting").text
+    odd = {"view": "all", "f": "1", "where": "<b>x", "days": "abc", "mode": "x"}
+    assert "<b>x" not in client.get("/", params=odd).text

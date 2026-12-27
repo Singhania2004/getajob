@@ -5,6 +5,7 @@ Anything not recognised stays unknown; it is never treated as a mismatch.
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -164,6 +165,32 @@ def covered_by(places: list[str], locations: list[str]) -> bool:
     """True if any job location lies in any of the given places."""
     jobs = [parse_place(p) for loc in locations for p in loc.split(";")]
     return any(_covers(place, job) for place in places for job in jobs)
+
+
+NEARBY_KM = 50
+
+
+@lru_cache(maxsize=256)
+def _around(place: str) -> frozenset[str]:
+    """Ids of the cities within commuting distance of the cities named."""
+    every = geonamescache.GeonamesCache(min_city_population=15000).get_cities()
+    found = set()
+    for city_id in parse_place(place).cities:
+        lat, lon = every[city_id]["latitude"], every[city_id]["longitude"]
+        for other_id, other in every.items():
+            north = (other["latitude"] - lat) * 111.2
+            east = (other["longitude"] - lon) * 111.2 * math.cos(math.radians(lat))
+            if math.hypot(north, east) <= NEARBY_KM:
+                found.add(other_id)
+    return frozenset(found)
+
+
+def near(place: str, locations: list[str]) -> bool:
+    """In the place, or in a town close to it."""
+    if covered_by([place], locations):
+        return True
+    around = _around(place)
+    return any(parse_place(p).cities & around for loc in locations for p in loc.split(";"))
 
 
 def location_fit(locations: list[str], work_mode: str | None, search: JobSearch) -> LocationFit:

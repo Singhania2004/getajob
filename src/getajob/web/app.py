@@ -12,8 +12,8 @@ import webbrowser
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any
-from urllib.parse import urlencode, urlsplit
+from typing import Any, get_args
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import uvicorn
 from jinja2 import Environment, FileSystemLoader
@@ -23,19 +23,30 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from starlette.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+)
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from getajob.config import Settings
 from getajob.core import shortlist, tracker
+from getajob.core.apply import service as applying
+from getajob.core.filters import JobFilter, place_choices
 from getajob.core.jobs import service
 from getajob.core.jobs.discovery import check_open
 from getajob.core.jobs.listing import summary
 from getajob.core.jobs.models import Job, SourceRun
 from getajob.core.jobs.store import tokens
+from getajob.core.match.fit import wishes
+from getajob.core.match.mode import maybe_remote
 from getajob.core.match.review import plain_text
 from getajob.core.profile.store import ProfileError
+from getajob.core.search.schema import EmploymentType
 from getajob.core.search.store import SearchError, load_searches
 from getajob.core.shortlist import Entry
 
@@ -51,6 +62,7 @@ VIEWS = {
     "applied": "Applied",
     "all": "All jobs",
 }
+COOKIE = "getajob_filters"
 _COMPANY_PAGES = {"greenhouse", "lever"}
 _CSP = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
 _CSP += "img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
@@ -101,6 +113,8 @@ def _card(entry: Entry, rank: int | None = None) -> dict[str, Any]:
         "stage": entry.stage,
         "read": entry.read,
         "unknown": entry.fit.unknown,
+        "wishes": wishes(entry.fit),
+        "maybe_remote": maybe_remote(job),
         "links": _links(job),
         "freshness": _freshness(job),
         "is_open": entry.is_open,
@@ -108,6 +122,29 @@ def _card(entry: Entry, rank: int | None = None) -> dict[str, Any]:
         "app": app,
         "due": bool(app and app.follow_up_on and app.follow_up_on <= date.today()),
     }
+
+
+def _filters(request: Request) -> tuple[JobFilter, str]:
+    """From the form, else remembered from last time. Unknown values are ignored."""
+    raw = request.url.query if "f" in request.query_params else request.cookies.get(COOKIE, "")
+    given = parse_qs(raw)
+
+    def one(name: str, allowed: Any) -> str:
+        value = given.get(name, [""])[0]
+        return value if value in allowed else ""
+
+    chosen = JobFilter(
+        where=[w[:100] for w in given.get("where", [])[:10]],
+        mode=one("mode", ("remote", "hybrid", "onsite")),
+        kind=one("kind", get_args(EmploymentType)),
+        pay=one("pay", ("1",)) == "1",
+        days=int(one("days", ("3", "7", "14", "30")) or 0),
+        verdict=one("verdict", ("apply", "maybe", "skip")),
+    )
+    values = [("where", w) for w in chosen.where]
+    values += [("mode", chosen.mode), ("kind", chosen.kind), ("verdict", chosen.verdict)]
+    values += [("pay", "1" if chosen.pay else ""), ("days", str(chosen.days or ""))]
+    return chosen, urlencode([(k, v) for k, v in values if v])
 
 
 class Discovery:
@@ -162,8 +199,10 @@ def create_app(settings: Settings) -> Starlette:
         query = request.query_params.get("q", "").strip()
         digits = request.query_params.get("page", "1")
         page = max(1, int(digits)) if digits.isdecimal() and len(digits) < 6 else 1
+        chosen_filter, remembered = _filters(request)
         with shortlist.open_session(settings) as session:
-            entries, profile = shortlist.load_entries(settings, session)
+            everything, profile = shortlist.load_entries(settings, session)
+            entries = [e for e in everything if chosen_filter.allows(e)]
             quality = tracker.shortlist_quality(session)
             total = 0
             if view == "today":
@@ -200,8 +239,12 @@ def create_app(settings: Settings) -> Starlette:
                 found.sort(key=lambda e: (not e.fit.eligible, -e.fit.score, e.job.id))
                 total = len(found)
                 cards = [_card(e) for e in found[(page - 1) * PER_PAGE : page * PER_PAGE]]
-            return render(
+            reply = render(
                 "list.html",
+                active=chosen_filter,
+                places=place_choices([s for s in load_searches(settings) if s.active]),
+                kinds=get_args(EmploymentType),
+                hidden=len(everything) - len(entries),
                 view=view,
                 cards=cards,
                 query=query,
@@ -213,10 +256,13 @@ def create_app(settings: Settings) -> Starlette:
                 has_search=any(s.active for s in load_searches(settings)),
                 progress=Counter(e.stage for e in entries),
                 worth=sum(e.for_today for e in entries),
-                stored=len(entries),
-                due=sum(_card(e)["due"] for e in entries if e.app),
+                stored=len(everything),
+                due=sum(_card(e)["due"] for e in everything if e.app),
                 quality=quality,
             )
+        if "f" in request.query_params:
+            reply.set_cookie(COOKIE, remembered, 90 * 86400, httponly=True, samesite="strict")
+        return reply
 
     def detail(request: Request) -> HTMLResponse:
         with shortlist.open_session(settings) as session:
@@ -229,9 +275,39 @@ def create_app(settings: Settings) -> Starlette:
                 "job.html",
                 view="",
                 c=_card(entry),
+                drafted=job_id in applying.drafted(session),
                 description=plain_text(entry.job.description or ""),
                 message=request.query_params.get("message", ""),
             )
+
+    def application(request: Request) -> HTMLResponse:
+        found = applying.view(settings, request.path_params["job_id"])
+        if found is None:
+            return render("error.html", 404, text="There is no application draft for this job.")
+        message = request.query_params.get("message", "")
+        return render("application.html", view="", a=found, message=message)
+
+    async def approve(request: Request) -> RedirectResponse:
+        return await run_in_threadpool(_approve, request, await request.form())
+
+    def _approve(request: Request, form: Any) -> RedirectResponse:
+        job_id = request.path_params["job_id"]
+        originals = set(map(str, form.getlist("line"))) - set(map(str, form.getlist("use")))
+        letter, message = str(form.get("letter", ""))[:8000], str(form.get("message", ""))[:2000]
+        try:
+            applying.approve(settings, job_id, originals, letter, message)
+            text = "Your files are ready."
+        except applying.ApplyError as exc:
+            text = str(exc)
+        return back(request, {"next": f"/job/{job_id}/application"}, text)
+
+    def file(request: Request) -> Any:
+        found = applying.approved_file(
+            settings, request.path_params["job_id"], request.path_params["name"]
+        )
+        if found is None:
+            return render("error.html", 404, text="That file does not exist.")
+        return FileResponse(found[0], filename=found[1])
 
     def back(request: Request, form: Any, message: str = "") -> RedirectResponse:
         target = str(form.get("next") or "/")
@@ -298,6 +374,9 @@ def create_app(settings: Settings) -> Starlette:
             Route("/job/{job_id:int}", detail),
             Route("/job/{job_id:int}/status", decide, methods=["POST"]),
             Route("/job/{job_id:int}/check", check, methods=["POST"]),
+            Route("/job/{job_id:int}/application", application),
+            Route("/job/{job_id:int}/application", approve, methods=["POST"]),
+            Route("/job/{job_id:int}/file/{name}", file),
             Route("/search", search_now, methods=["POST"]),
             Route("/search/status", status),
             Mount("/static", StaticFiles(directory=HERE / "static")),

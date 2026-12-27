@@ -4,6 +4,26 @@
 {% block body %}
 <h1>{{ views[view] }}</h1>
 
+{% if has_search %}
+<details class="filters" {% if active %}open{% endif %}>
+  <summary>Filter{% if active %}: on, {{ hidden }} jobs hidden{% endif %}</summary>
+  <form>
+    <input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="f" value="1">{% if query %}<input type="hidden" name="q" value="{{ query }}">{% endif %}
+    <fieldset><legend>Where (any of these)</legend>
+      {% for value, label in places %}<label><input type="checkbox" name="where" value="{{ value }}" {% if value in active.where %}checked{% endif %}> {{ label }}</label>{% endfor %}
+    </fieldset>
+    <div class="row">
+      <label>Work mode <select name="mode"><option value="">Any</option>{% for v, l in [("remote", "Remote"), ("hybrid", "Hybrid"), ("onsite", "On-site")] %}<option value="{{ v }}" {% if v == active.mode %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+      <label>Type <select name="kind"><option value="">Any</option>{% for v in kinds %}<option value="{{ v }}" {% if v == active.kind %}selected{% endif %}>{{ v | replace("_", "-") | capitalize }}</option>{% endfor %}</select></label>
+      <label>Posted <select name="days"><option value="">Any time</option>{% for v in [3, 7, 14, 30] %}<option value="{{ v }}" {% if v == active.days %}selected{% endif %}>Last {{ v }} days</option>{% endfor %}</select></label>
+      <label>Verdict <select name="verdict"><option value="">Any</option>{% for v, l in [("apply", "Worth applying"), ("maybe", "Maybe"), ("skip", "Skip")] %}<option value="{{ v }}" {% if v == active.verdict %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+      <label><input type="checkbox" name="pay" value="1" {% if active.pay %}checked{% endif %}> Pay stated</label>
+    </div>
+    <button>Show</button> <a href="/?view={{ view }}&f=1">Clear</a>
+  </form>
+</details>
+{% endif %}
+
 {% if view == "today" %}
   {% if not has_profile %}<p class="hint">Start by telling Claude: <q>Build my profile from my resume.</q></p>
   {% elif not has_search %}<p class="hint">Tell Claude what kind of job you want, in your own words. Your list appears here after that.</p>
@@ -32,6 +52,7 @@
     <p class="company">{{ c.company }}</p>
     {{ p.facts(c) }}
     {{ p.quick(c) }}
+    {% if c.maybe_remote %}<p class="muted">May be remote: <q>{{ c.maybe_remote }}</q></p>{% endif %}
     {% if c.review %}<p>{{ c.review.summary }}</p>
     {% elif c.skills %}<p>Mentions your skills: {{ c.skills | join(", ") }}.</p>{% endif %}
     {% if c.review and c.review.gaps %}<p class="muted">You may be missing: {{ c.review.gaps | join("; ") }}</p>{% endif %}
@@ -42,7 +63,7 @@
   {% endfor %}
 </ol>
 {% elif view == "today" and has_profile and has_search %}
-<p>Nothing reviewed is left for today. Choose Find new jobs, or see what is <a href="/?view=waiting">waiting</a>.</p>
+<p>Nothing reviewed is left for today{% if active %} with these filters{% endif %}. Choose Find new jobs, or see what is <a href="/?view=waiting">waiting</a>.</p>
 {% elif view == "waiting" %}<p>Everything has been read.</p>
 {% elif view == "saved" %}<p>Jobs you save appear here.</p>
 {% elif view == "applied" %}<p>Jobs you mark as applied appear here, with a reminder to follow up.</p>

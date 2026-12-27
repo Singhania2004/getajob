@@ -19,9 +19,11 @@ from sqlalchemy.orm import Session
 from getajob.config import Settings
 from getajob.core import tracker
 from getajob.core.db import make_engine, make_session_factory
+from getajob.core.filters import JobFilter
 from getajob.core.jobs.listing import open_urls, summary
 from getajob.core.jobs.models import (
     Application,
+    DraftRow,
     Job,
     JobPosting,
     QuickReadRow,
@@ -30,13 +32,13 @@ from getajob.core.jobs.models import (
 )
 from getajob.core.jobs.store import tokens
 from getajob.core.match import embeddings
-from getajob.core.match.fit import Fit, evaluate, plausible, profile_skills
+from getajob.core.match.fit import Fit, evaluate, plausible, profile_skills, wishes
 from getajob.core.match.quick import QuickRead, candidate_brief, check_quick_read, extract
 from getajob.core.match.review import JobReview, check_review, job_facts, verdict
 from getajob.core.profile.schema import Profile
 from getajob.core.profile.store import dump_profile, load_profile
 from getajob.core.search.schema import JobSearch
-from getajob.core.search.store import SearchError, dump_search, load_searches
+from getajob.core.search.store import SearchError, dump_search, load_searches, save_search
 
 POSTING_LIMIT = 15_000
 SEEN_WITHIN = timedelta(days=30)
@@ -107,7 +109,17 @@ def _advert(job: Job) -> list[Any]:
 
 def _basis(job: Job, search: JobSearch, profile: Profile) -> str:
     """Changes when anything a review was based on changes."""
-    return _hash(_advert(job), dump_search(search), dump_profile(profile))
+    return _hash(_advert(job), _aim(search), dump_profile(profile))
+
+
+def _aim(search: JobSearch) -> dict[str, Any]:
+    """What a reading judges. Place, pay, job type and exclusions are rules, rerun for free."""
+    return search.model_dump(mode="json", include={"roles", "seniority", "skills", "industries"})
+
+
+def _read_basis(job: Job, search: JobSearch, profile: Profile) -> str:
+    plain = search.model_copy(update={"request": "", "notes": None})
+    return _hash(_advert(job), _aim(search), candidate_brief(profile, plain))
 
 
 def _overlap(a: str, b: str) -> float:
@@ -157,10 +169,9 @@ def load_entries(
     if profile:
         reviews = {r.job_id: r for r in session.scalars(select(Review))}
         reads = {r.job_id: r for r in session.scalars(select(QuickReadRow))}
-        briefs = {s.id: candidate_brief(profile, s) for s in searches}
         for entry in entries:
             seen = reads.get(entry.job.id)
-            if seen and seen.basis == _hash(_advert(entry.job), briefs[entry.search.id]):
+            if seen and seen.basis == _read_basis(entry.job, entry.search, profile):
                 entry.read = QuickRead.model_validate(seen.content)
             row = reviews.get(entry.job.id)
             if row and row.basis == _basis(entry.job, entry.search, profile):
@@ -170,7 +181,9 @@ def load_entries(
 
 
 def _verdict(entry: Entry, review: JobReview) -> dict[str, Any]:
-    return verdict(review, entry.fit.blockers, [*entry.fit.ruled_out, *entry.fit.against])
+    return verdict(
+        review, wishes(entry.fit)[0], entry.fit.blockers, [*entry.fit.ruled_out, *entry.fit.against]
+    )
 
 
 def _rank(entry: Entry) -> tuple:
@@ -186,10 +199,20 @@ def to_read(entries: list[Entry]) -> list[Entry]:
     return sorted((e for e in entries if e.stage == "to read"), key=lambda e: -e.fit.score)
 
 
-def to_review(entries: list[Entry], top: int) -> list[Entry]:
-    """The best `top` jobs after the quick read, less those already reviewed."""
+def _within(entries: list[Entry], where: list[str] | None) -> list[Entry]:
+    wanted = JobFilter(where=where or [])
+    return [e for e in entries if wanted.allows(e)]
+
+
+def to_review(entries: list[Entry], top: int, where: list[str] | None = None) -> list[Entry]:
+    """The best `top` jobs after the quick read, less those already reviewed.
+
+    Asking for certain places goes beyond that: the best `top` unreviewed jobs there.
+    """
     best = [e for e in entries if e.in_play and e.read and e.read.promoted]
     best.sort(key=lambda e: (-e.read.points, -e.fit.score, e.job.id))
+    if where:
+        return [e for e in _within(best, where) if e.review is None][:top]
     return [e for e in best[:top] if e.review is None]
 
 
@@ -235,24 +258,28 @@ def entry_dict(entry: Entry) -> dict[str, Any]:
     return {k: v for k, v in out.items() if v}
 
 
-def get_shortlist(settings: Settings, limit: int | None = None) -> dict[str, Any]:
+def get_shortlist(
+    settings: Settings, limit: int | None = None, where: list[str] | None = None
+) -> dict[str, Any]:
     with open_session(settings) as session:
         entries, _ = load_entries(settings, session)
-        shown = today_list(entries, limit or settings.shortlist.size)
+        shown = today_list(_within(entries, where), limit or settings.shortlist.size)
         return {
             "jobs": [entry_dict(e) for e in shown],
             "progress": progress(settings, entries),
         }
 
 
-def quick_read_queue(settings: Settings, limit: int = 30) -> dict[str, Any]:
+def quick_read_queue(
+    settings: Settings, limit: int = 30, where: list[str] | None = None
+) -> dict[str, Any]:
     """Short extracts of the jobs nobody has read, for one search at a time."""
     refresh(settings)
     with open_session(settings) as session:
         entries, profile = load_entries(settings, session)
         if profile is None:
             return {"error": "There is no profile yet. Build it first (save_profile)."}
-        waiting = to_read(entries)
+        waiting = to_read(_within(entries, where))
         if not waiting:
             return {"jobs": [], "left_after_these": 0}
         search = waiting[0].search
@@ -284,7 +311,7 @@ def save_quick_reads(settings: Settings, reads: list[QuickRead]) -> dict[str, An
             session.merge(
                 QuickReadRow(
                     job_id=read.job_id,
-                    basis=_hash(_advert(entry.job), brief),
+                    basis=_read_basis(entry.job, entry.search, profile),
                     content=read.model_dump(mode="json"),
                     created_at=utcnow(),
                 )
@@ -295,13 +322,15 @@ def save_quick_reads(settings: Settings, reads: list[QuickRead]) -> dict[str, An
     return {"saved": saved, "promising": promising, "errors": errors}
 
 
-def review_queue(settings: Settings, limit: int = 5) -> dict[str, Any]:
+def review_queue(
+    settings: Settings, limit: int = 5, where: list[str] | None = None
+) -> dict[str, Any]:
     """What Claude needs for a full review of the best jobs after the quick read."""
     with open_session(settings) as session:
         entries, profile = load_entries(settings, session)
         if profile is None:
             return {"error": "There is no profile yet. Build it first (save_profile)."}
-        ready = to_review(entries, settings.shortlist.full_reviews)
+        ready = to_review(entries, settings.shortlist.full_reviews, where)
         chosen = ready[:limit]
         searches = {e.search.id: e.search for e in chosen}
         out: dict[str, Any] = {
@@ -323,11 +352,11 @@ def review_queue(settings: Settings, limit: int = 5) -> dict[str, Any]:
                 for e in chosen
             ],
             "searches": [dump_search(s) for s in searches.values()],
-            "profile": _profile_brief(profile),
+            "profile": profile_brief(profile),
         }
 
 
-def _profile_brief(profile: Profile) -> dict[str, Any]:
+def profile_brief(profile: Profile) -> dict[str, Any]:
     """The profile without its evidence quotes, which are long and already checked."""
 
     def prune(node: Any) -> Any:
@@ -396,6 +425,21 @@ def list_applications(settings: Settings, today: date | None = None) -> dict[str
         }
 
 
+def change_search(settings: Settings, search: JobSearch) -> dict[str, Any]:
+    """Save a search and say what it did to finished readings, before anything is read again."""
+
+    def done() -> set[int]:
+        with open_session(settings) as session:
+            return {e.job.id for e in load_entries(settings, session)[0] if e.read or e.review}
+
+    before = done()
+    result = save_search(settings, search)
+    lost = len(before - done())
+    if before:
+        result["readings"] = {"kept": len(before) - lost, "to_repeat": lost}
+    return result
+
+
 def backup(settings: Settings) -> Path:
     """A consistent copy of the database, including changes not yet folded into the main file."""
     folder = settings.data_dir / "backups"
@@ -421,6 +465,7 @@ def prune(settings: Settings, apply: bool = False) -> dict[str, Any]:
     with open_session(settings) as session:
         keep = set(session.scalars(select(Application.job_id)))
         keep |= set(session.scalars(select(Review.job_id)))
+        keep |= set(session.scalars(select(DraftRow.job_id)))
         jobs = list(session.scalars(select(Job)))
         drop = [
             j

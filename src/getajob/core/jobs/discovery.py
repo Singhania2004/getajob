@@ -105,10 +105,13 @@ def _fetch_details(
     Looks at every stored job, so those missed because of a block are picked up next time.
     """
 
-    def relevance(job: Job) -> tuple[bool, float]:
+    def relevance(job: Job) -> tuple[bool, int, float]:
+        """The places the user wants most come first."""
         fits = [evaluate(job, s, []) for s in searches]
-        close = [(f.eligible, f.score) for f in fits if f.eligible or f.title > 0.5]
-        return max(close, default=(False, 0.0))
+        close = [
+            (f.eligible, -f.location.rank, f.score) for f in fits if f.eligible or f.title > 0.5
+        ]
+        return max(close, default=(False, 0, 0.0))
 
     now = utcnow()
     missing = session.scalars(
@@ -120,7 +123,7 @@ def _fetch_details(
         )
     )
     ranked = sorted(((relevance(j), j) for j in missing), key=lambda x: x[0], reverse=True)
-    wanted = [job for (_, score), job in ranked if score > 0]
+    wanted = [job for (*_, score), job in ranked if score > 0]
     stats: dict[str, int] = defaultdict(int)
     blocked: set[str] = set()
     proxies = settings.jobspy.proxies or ["localhost"]
@@ -197,6 +200,17 @@ def discover(
                 "descriptions": details,
                 "notes": notes,
             }
+    finally:
+        engine.dispose()
+
+
+def fetch_descriptions(settings: Settings, searches: list[JobSearch]) -> dict[str, int]:
+    """Only the missing descriptions, under the same limits and pauses as a full run."""
+    engine = make_engine(settings)
+    try:
+        with make_session_factory(engine)() as session:
+            deadline = time.monotonic() + settings.discovery.max_seconds
+            return _fetch_details(session, settings, searches, deadline)
     finally:
         engine.dispose()
 

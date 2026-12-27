@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from getajob.core.jobs.models import Job, JobPosting, utcnow
 from getajob.core.jobs.store import dedupe_key, tokens
 from getajob.core.match.fit import title_match
+from getajob.core.match.mode import work_mode
 from getajob.core.match.places import display_place, location_fit
 from getajob.core.search.schema import JobSearch
 
@@ -18,7 +19,7 @@ _CLOSENESS = {"match": 1.0, "unknown": 0.3, "elsewhere": 0.0}
 
 
 def _location(job: Job, search: JobSearch) -> float:
-    fit = location_fit(job.locations, job.work_mode, search)
+    fit = location_fit(job.locations, work_mode(job), search)
     return _CLOSENESS[fit.status] / (1 + fit.rank)
 
 
@@ -48,7 +49,7 @@ def summary(job: Job) -> dict[str, Any]:
         "title": job.title,
         "company": job.company,
         "locations": [display_place(x) for x in job.locations],
-        "work_mode": job.work_mode,
+        "work_mode": work_mode(job),
         "employment_types": job.employment_types,
         "experience": job.experience,
         "salary": salary,

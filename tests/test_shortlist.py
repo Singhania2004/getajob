@@ -200,7 +200,7 @@ def test_verdict_is_held_back_by_doubts(ready):
     unknown = {"rating": "unknown", "reason": "Not stated."}
     cases = {
         "maybe": {"concerns": [{"text": "Pay is hidden.", "quote": "Pay on request"}]},
-        "apply": {"preferences": unknown},
+        "apply": {"skills": unknown},
     }
     for verdict, change in cases.items():
         [saved] = shortlist.save_reviews(ready, [review(job_id, **change)])["saved"]
@@ -208,13 +208,50 @@ def test_verdict_is_held_back_by_doubts(ready):
     assert saved["confidence"] == "medium"
 
 
-def test_review_expires_when_the_request_changes(ready):
+def test_only_a_change_of_aim_needs_new_reading(ready):
     [job_id] = store(ready, raw("1"))
     shortlist.save_quick_reads(ready, [read(job_id)])
     approve(ready, job_id)
-    changed = shortlist.load_searches(ready)[0].model_copy(update={"notes": "No nights"})
-    save_search(ready, changed)
-    assert stages(ready)["to_read"] == 1
+    search = shortlist.load_searches(ready)[0]
+    rules = {
+        "locations": {"values": ["York, UK"]},
+        "exclude_keywords": ["night"],
+        "salary": {"minimum": 30000, "currency": "GBP", "period": "year", "strength": "must"},
+    }
+    moved = JobSearch.model_validate(search.model_dump() | rules)
+    assert shortlist.change_search(ready, moved)["readings"] == {"kept": 1, "to_repeat": 0}
+    assert stages(ready)["ruled_out"] == 1  # the free rules did notice the new place
+    assert shortlist.change_search(ready, search)["readings"]["kept"] == 1
+    assert len(shortlist.get_shortlist(ready)["jobs"]) == 1
+    aimed = JobSearch.model_validate(search.model_dump() | {"roles": ["Hospital Porter"]})
+    assert shortlist.change_search(ready, aimed)["readings"] == {"kept": 0, "to_repeat": 1}
+
+
+def test_places_narrow_every_queue(ready):
+    here, close, away, remote = store(
+        ready,
+        raw("1"),
+        raw("2", locations=["Bradford, UK"]),
+        raw("3", locations=["London, UK"]),
+        raw("4", locations=["UK"], description=f"{ADVERT}\n**Work Mode:** Remote"),
+    )
+
+    def found(*where):
+        jobs = shortlist.quick_read_queue(ready, where=list(where))["jobs"]
+        return {j["job_id"] for j in jobs}
+
+    assert found("Leeds, UK") == {here, close}
+    assert found("only:Leeds, UK") == {here}
+    assert found("remote", "only:Leeds, UK") == {here, remote}
+    ids = [here, close, away, remote]
+    assert found() == set(ids)
+    ready.shortlist.full_reviews = 1
+    shortlist.save_quick_reads(ready, [read(i) for i in ids])
+    queue = shortlist.review_queue(ready, where=["London, UK"])
+    assert [j["job_id"] for j in queue["jobs"]] == [away]
+    approve(ready, *ids)
+    kept = shortlist.get_shortlist(ready, where=["remote"])["jobs"]
+    assert [j["id"] for j in kept] == [remote]
 
 
 def test_tracking(ready):

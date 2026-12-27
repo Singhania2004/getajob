@@ -44,17 +44,20 @@ class JobReview(_Model):
     role: Rating = Field(description="Is this the kind of work the user asked for?")
     skills: Rating = Field(description="Required skills against the profile.")
     experience: Rating = Field(description="Required years and level against the profile.")
-    preferences: Rating = Field(description="The user's request and notes: place, pay, type.")
+    preferences: Rating | None = Field(
+        default=None, description="Leave out: the server checks place, pay and job type."
+    )
     gaps: list[str] = Field(
         default_factory=list, max_length=6, description="Requirements the profile does not show."
     )
     concerns: list[Concern] = Field(
         default_factory=list, max_length=4,
-        description="Red flags: fees, vague employer, unpaid work, contradictions.",
+        description="Red flags: fees, vague employer, unpaid work, contradictions, or a clash with "
+        "the user's notes.",
     )  # fmt: skip
 
     def ratings(self) -> dict[str, Rating]:
-        return {name: getattr(self, name) for name in _WEIGHTS}
+        return {name: getattr(self, name) for name in ("role", "skills", "experience")}
 
 
 def job_facts(job: Job) -> str:
@@ -115,9 +118,12 @@ def check_review(review: JobReview, job: Job, profile: Profile, search: JobSearc
     return [f"job {review.job_id}: {e}" for e in errors]
 
 
-def verdict(review: JobReview, blockers: list[str], against: list[str]) -> dict[str, Any]:
-    """The fixed formula. Ratings are Claude's; the conclusion is computed, never claimed."""
-    known = {n: _VALUES[r.rating] for n, r in review.ratings().items() if r.rating != "unknown"}
+def verdict(
+    review: JobReview, wishes: str, blockers: list[str], against: list[str]
+) -> dict[str, Any]:
+    """The fixed formula. ``wishes`` is rated by rule, the rest by Claude; code concludes."""
+    ratings = {n: r.rating for n, r in review.ratings().items()} | {"preferences": wishes}
+    known = {n: _VALUES[r] for n, r in ratings.items() if r != "unknown"}
     weight = sum(_WEIGHTS[n] for n in known)
     score = sum(_WEIGHTS[n] * v for n, v in known.items()) / weight if weight else 0.0
     confidence = "high" if weight >= 95 else "medium" if weight >= 65 else "low"

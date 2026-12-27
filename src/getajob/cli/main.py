@@ -118,6 +118,15 @@ def discover(
     typer.echo(json.dumps(report, indent=2, ensure_ascii=False))
 
 
+@app.command()
+def descriptions() -> None:
+    """Fetch missing job descriptions, a few per run. LIVE requests to job sites."""
+    settings = _settings()
+    configure_logging(settings)
+    migrate(settings)
+    typer.echo(json.dumps(jobs.fetch_descriptions(settings), indent=2))
+
+
 @app.command("jobs")
 def jobs_cmd(
     search: str | None = typer.Option(None, help="Search id."),

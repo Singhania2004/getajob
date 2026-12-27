@@ -7,8 +7,36 @@ A personal, local-first AI job-search agent. It has four parts:
 - **Web page.** Where you look through jobs and decide. It runs only on your computer.
 - **CLI.** Commands for unattended, scheduled work.
 
-> Status: the **shortlist, its web page and application tracking** are done. Help with applying is next.
+> Status: profile, job search, shortlist, tracking and **help with applying** work. Running by itself every day is next.
 > See the roadmap below.
+
+## Start from scratch
+
+You need Windows, [Git](https://git-scm.com), [uv](https://docs.astral.sh/uv/) and [Claude Code](https://code.claude.com) with a Claude plan. No API key.
+
+**1. Install** (PowerShell)
+
+```powershell
+git clone https://github.com/Singhania2004/getajob.git
+cd getajob
+uv sync
+copy config.example.toml config.toml
+copy companies.example.toml companies.toml
+uv run getajob init
+```
+
+**2. Add your details.** Put your resume (PDF or DOCX) in a folder named `resume`. In `config.toml`, set `github_username` and `portfolio_url` if you have them.
+
+**3. Open Claude Code** in the folder by typing `claude`, approve the `getajob` server, then say, one at a time:
+
+1. *"Build my profile."* Check the result in `data/profile.yaml`.
+2. *"I'm looking for ..."* and describe the job in your own words.
+3. *"Find new jobs."*
+4. *"Review my new jobs."*
+
+**4. See the results:** `uv run getajob open`
+
+**5. Apply:** tell Claude *"prepare my application for job 12"*, using the number in the job page's address. Approve it on the page, download the files, and apply on the employer's site.
 
 ## Everyday use
 
@@ -19,29 +47,28 @@ uv run getajob open
 This opens a private page on your computer with the jobs worth your time, why each one fits or doesn't, and a button to the application.
 
 1. Choose **Find new jobs** (at most once an hour; it takes about two minutes).
-2. Tell Claude *"review my new jobs"*. A cheap helper reads them all, then Claude reviews the best in full.
-3. On **Today**: open the application, save it, or say *Not for me* and why, which improves the order.
-4. **Applied** reminds you to follow up after a week.
+2. Optional: `uv run getajob descriptions` fetches a few missing job descriptions, the places you want most first. Once or twice a day is enough.
+3. Tell Claude *"review my new jobs"*. A cheap helper reads them all, then Claude reviews the best in full.
+4. On **Today**: open the application, save it, or say *Not for me* and why, which improves the order.
+5. Tell Claude *"prepare my application for job 12"*, then approve it on the job's page.
+6. **Applied** reminds you to follow up after a week.
 
 Nothing is ever submitted for you.
 
 **What leaves your computer.** Your files and database stay local. When you ask Claude to build your profile or review jobs, it reads your profile (without your contact details when reviewing) and the adverts. Job sites receive only the search terms and page requests.
 
-## Setup (Windows)
+## Checking the setup
 
-Requires [uv](https://docs.astral.sh/uv/). uv downloads Python 3.12 automatically.
+uv downloads Python 3.12 by itself.
 
 ```powershell
-uv sync                         # create .venv and install dependencies
-copy config.example.toml config.toml
-uv run getajob init             # create data/ and the SQLite schema
 uv run getajob health           # JSON health report (exit code 0 = ok)
 uv run pytest                   # tests
 uv run ruff check .             # lint
 ```
 
 > If `uv` is not on PATH, use `python -m uv ...`, or add
-> `%APPDATA%\Python\Python314\Scripts` to PATH.
+> the folder that holds `uv.exe` to PATH.
 
 ## Using it from Claude
 
@@ -123,13 +150,21 @@ Every job is considered; only the depth differs.
 
 **Today** shows only fully reviewed jobs. **Waiting** shows what has not been read yet. Rules, text similarity (a small model that runs on your computer; about 70 MB, downloaded once) and your earlier decisions set the reading order.
 
-**Claude usage.** Both reading steps use your Claude plan; no API key is needed. Results are saved as they come, so a usage limit loses nothing. A job is read again only if its text or pay, your profile or your search changes, so editing your search means re-reading. Run `/usage` in Claude Code to see where you stand.
+**Claude usage.** Both reading steps use your Claude plan; no API key is needed. Results are saved as they come, so a usage limit loses nothing. A job is read again only if its text or pay, your profile or your search changes, so editing the roles, level, skills or industries of your search means re-reading. Changing its places, pay, job type or exclusions only reruns the free rules. Run `/usage` in Claude Code to see where you stand.
+
+**Filters** on the page (place, work mode, type, pay stated, date, verdict) only narrow what is shown, so they are free. Places come from your saved searches, and "nearby" covers towns within 50 km. Claude can do the same: *"review my remote and Leeds jobs"*.
 
 A pay rule can depend on place, for example *"outside Delhi only above 8 LPA"*.
 
 The checks catch invented quotes, names and numbers. They can't tell whether a rating is wise, so read the advert before you apply. "Seen on LinkedIn today" means the advert was up, not that the employer is still hiring.
 
 Company pages list every job they have, so only plausible ones are stored. After changing your searches, `uv run getajob prune` previews jobs that no longer relate to any of them; `--apply` backs up the database to `data/backups/` and removes them.
+
+## Applying
+
+Tell Claude *"prepare my application for job 12"*. It drafts a tailored resume, a cover letter, a referral message and likely interview questions. You see every change on the job's page, edit the letter, and approve; then the PDF and Word files are made in `data/applications/`. Nothing is sent.
+
+Code checks the draft. A reworded resume line may only use words from the same entry, and numbers from the same line. Anything the letter says about you must cite your profile. Words can still be combined misleadingly, so read it before you approve.
 
 ## Configuration
 
@@ -159,6 +194,7 @@ src/getajob/
   core/profile/     schema, ingest, grounding (evidence checks), conflicts, ids, store
   core/search/      job search schema, follow-up questions, store
   core/jobs/        discovery runs, deduplication, listing
+  core/apply/       application drafts: checks, documents, approval
   core/match/       places, level, fit, text similarity, quick-read and review checks
   core/shortlist.py what to show today, review queue, clean-up
   core/tracker.py   decisions, applications, follow-ups
@@ -177,5 +213,5 @@ tests/
 1. Profile (resume, GitHub, portfolio → validated profile) ✅
 2. Discovery (JobSpy with proxies, Greenhouse, Lever) ✅
 3. Shortlist: matching, review, web page, tracking ✅ (still to measure: 8 of the top 10 worth considering)
-4. Help with applying (resume and cover letter that cite your profile, referral messages, interview prep)
+4. Help with applying (resume and cover letter that cite your profile, referral messages, interview prep) ✅
 5. Runs itself (daily search and digest, more company systems, an easy installer)
