@@ -8,9 +8,11 @@
   {% if not has_profile %}<p class="hint">Start by telling Claude: <q>Build my profile from my resume.</q></p>
   {% elif not has_search %}<p class="hint">Tell Claude what kind of job you want, in your own words. Your list appears here after that.</p>
   {% else %}
-  <p class="lead">{% if cards %}The best {{ cards | length }} of {{ shortlisted }} jobs that pass your rules, out of {{ stored }} stored.{% endif %}</p>
-  {% if waiting %}<p class="hint">{{ waiting }} {{ "job has" if waiting == 1 else "jobs have" }} not been reviewed and {{ "is" if waiting == 1 else "are" }} ranked by simple rules only. Tell Claude: <q>Review my new jobs.</q></p>{% endif %}
+  <p class="lead">{% if cards %}The best {{ cards | length }} of {{ worth }} worth a look, out of {{ stored }} jobs found. All of them were read in full.{% endif %}</p>
+  {% if progress["to read"] or progress["promising"] %}<p class="hint">{{ progress["to read"] }} not read yet, {{ progress["promising"] }} promising. Better jobs may be <a href="/?view=waiting">among them</a>. Tell Claude: <q>Review my new jobs.</q></p>{% endif %}
   {% endif %}
+{% elif view == "waiting" %}
+  <p class="lead">{{ progress["promising"] }} promising, {{ progress["to read"] }} not read yet, {{ progress["no description"] }} without a description. {{ progress["set aside"] }} set aside and {{ progress["ruled out"] }} ruled out are under All jobs, with the reason.</p>
 {% elif view == "all" %}
   <form class="search" role="search">
     <input type="hidden" name="view" value="all">
@@ -18,7 +20,7 @@
     <input id="q" name="q" type="search" value="{{ query }}">
     <button>Search</button>
   </form>
-  <p class="lead">{{ total }} jobs{% if not query %} with a title like the roles you want. Search to look through everything stored{% endif %}.</p>
+  <p class="lead">{{ total }} jobs{% if not query %} that could suit you or have a title like your roles. Search to look through everything stored{% endif %}.</p>
 {% endif %}
 
 {% if cards %}
@@ -29,6 +31,7 @@
     <h2><a href="/job/{{ c.id }}">{{ c.title }}</a></h2>
     <p class="company">{{ c.company }}</p>
     {{ p.facts(c) }}
+    {{ p.quick(c) }}
     {% if c.review %}<p>{{ c.review.summary }}</p>
     {% elif c.skills %}<p>Mentions your skills: {{ c.skills | join(", ") }}.</p>{% endif %}
     {% if c.review and c.review.gaps %}<p class="muted">You may be missing: {{ c.review.gaps | join("; ") }}</p>{% endif %}
@@ -39,17 +42,18 @@
   {% endfor %}
 </ol>
 {% elif view == "today" and has_profile and has_search %}
-<p>Nothing left for today. Choose Find new jobs, or browse <a href="/?view=all">all jobs</a>.</p>
+<p>Nothing reviewed is left for today. Choose Find new jobs, or see what is <a href="/?view=waiting">waiting</a>.</p>
+{% elif view == "waiting" %}<p>Everything has been read.</p>
 {% elif view == "saved" %}<p>Jobs you save appear here.</p>
 {% elif view == "applied" %}<p>Jobs you mark as applied appear here, with a reminder to follow up.</p>
 {% elif view == "all" %}<p>No jobs match.</p>
 {% endif %}
 
-{% if view == "all" and pages > 1 %}
+{% if pages > 1 %}
 <nav class="pager" aria-label="Pages">
-  {% if page > 1 %}<a href="/?view=all&q={{ query | urlencode }}&page={{ page - 1 }}">Previous</a>{% endif %}
+  {% if page > 1 %}<a href="/?view={{ view }}&q={{ query | urlencode }}&page={{ page - 1 }}">Previous</a>{% endif %}
   <span>Page {{ page }} of {{ pages }}</span>
-  {% if page < pages %}<a href="/?view=all&q={{ query | urlencode }}&page={{ page + 1 }}">Next</a>{% endif %}
+  {% if page < pages %}<a href="/?view={{ view }}&q={{ query | urlencode }}&page={{ page + 1 }}">Next</a>{% endif %}
 </nav>
 {% endif %}
 {% if view == "today" and quality.decided %}<p class="muted">So far you kept {{ quality.kept }} of the {{ quality.decided }} top-10 jobs you decided on.</p>{% endif %}

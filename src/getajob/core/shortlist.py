@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -19,10 +20,18 @@ from getajob.config import Settings
 from getajob.core import tracker
 from getajob.core.db import make_engine, make_session_factory
 from getajob.core.jobs.listing import open_urls, summary
-from getajob.core.jobs.models import Application, Job, JobPosting, Review, utcnow
+from getajob.core.jobs.models import (
+    Application,
+    Job,
+    JobPosting,
+    QuickReadRow,
+    Review,
+    utcnow,
+)
 from getajob.core.jobs.store import tokens
 from getajob.core.match import embeddings
-from getajob.core.match.fit import Fit, evaluate, plausible, profile_skills, title_match
+from getajob.core.match.fit import Fit, evaluate, plausible, profile_skills
+from getajob.core.match.quick import QuickRead, candidate_brief, check_quick_read, extract
 from getajob.core.match.review import JobReview, check_review, job_facts, verdict
 from getajob.core.profile.schema import Profile
 from getajob.core.profile.store import dump_profile, load_profile
@@ -31,7 +40,7 @@ from getajob.core.search.store import SearchError, dump_search, load_searches
 
 POSTING_LIMIT = 15_000
 SEEN_WITHIN = timedelta(days=30)
-_ORDER = {"apply": 0, "maybe": 1, None: 2, "skip": 3}
+_ORDER = {"apply": 0, "maybe": 1}
 
 
 @dataclass
@@ -40,6 +49,7 @@ class Entry:
     fit: Fit
     search: JobSearch
     app: Application | None = None
+    read: QuickRead | None = None
     review: JobReview | None = None
     result: dict[str, Any] | None = None  # verdict, score, confidence
 
@@ -52,8 +62,28 @@ class Entry:
         return any(p.closed_at is None for p in self.job.postings)
 
     @property
+    def in_play(self) -> bool:
+        """Open, undecided and not ruled out by a rule."""
+        return self.is_open and not self.app and self.fit.eligible
+
+    @property
     def for_today(self) -> bool:
-        return self.is_open and not self.app and self.fit.shortlisted and self.verdict != "skip"
+        """Only jobs that have been read in full and found worth considering."""
+        return self.in_play and self.verdict in _ORDER
+
+    @property
+    def stage(self) -> str:
+        if self.app:
+            return "decided"
+        if not self.is_open:
+            return "closed"
+        if not self.fit.eligible:
+            return "ruled out"
+        if self.review:
+            return "reviewed"
+        if self.read:
+            return "promising" if self.read.promoted else "set aside"
+        return "to read" if self.job.description else "no description"
 
 
 @contextmanager
@@ -66,12 +96,18 @@ def open_session(settings: Settings) -> Iterator[Session]:
         engine.dispose()
 
 
+def _hash(*parts: Any) -> str:
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+
+
+def _advert(job: Job) -> list[Any]:
+    """Not the places or experience: other sites add those later, and the rules recheck them."""
+    return [job.title, job.description, job.salary_min, job.salary_max]
+
+
 def _basis(job: Job, search: JobSearch, profile: Profile) -> str:
     """Changes when anything a review was based on changes."""
-    facts = [job.title, job.company, job.locations, job.experience, job.description]
-    facts += [job.salary_min, job.salary_max]
-    parts = [facts, dump_search(search), dump_profile(profile)]
-    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+    return _hash(_advert(job), dump_search(search), dump_profile(profile))
 
 
 def _overlap(a: str, b: str) -> float:
@@ -93,7 +129,7 @@ def _learn(entries: list[Entry]) -> None:
         down = max((_overlap(title, t) for t in passed), default=0)
         entry.fit.score = round(entry.fit.score + 0.08 * up - 0.15 * down, 4)
         if entry.job.company.casefold() in companies:
-            entry.fit.against.append("you passed on this company before")
+            entry.fit.ruled_out.append("you passed on this company before")
 
 
 def load_entries(
@@ -110,38 +146,61 @@ def load_entries(
     skills = profile_skills(profile)
     best: dict[int, Entry] = {}
     for search in searches:
-        close = [j for j in jobs if title_match(j.title, search.roles) > 0.5]
-        near = embeddings.similarities(session, embeddings.candidate_text(profile, search), close)
+        near = embeddings.similarities(session, embeddings.candidate_text(profile, search), jobs)
         for job in jobs:
             fit = evaluate(job, search, skills, near.get(job.id), today)
             old = best.get(job.id)
-            if old is None or (fit.shortlisted, fit.score) > (old.fit.shortlisted, old.fit.score):
+            if old is None or (fit.eligible, fit.score) > (old.fit.eligible, old.fit.score):
                 best[job.id] = Entry(job, fit, search, apps.get(job.id))
     entries = list(best.values())
     _learn(entries)
     if profile:
         reviews = {r.job_id: r for r in session.scalars(select(Review))}
+        reads = {r.job_id: r for r in session.scalars(select(QuickReadRow))}
+        briefs = {s.id: candidate_brief(profile, s) for s in searches}
         for entry in entries:
+            seen = reads.get(entry.job.id)
+            if seen and seen.basis == _hash(_advert(entry.job), briefs[entry.search.id]):
+                entry.read = QuickRead.model_validate(seen.content)
             row = reviews.get(entry.job.id)
             if row and row.basis == _basis(entry.job, entry.search, profile):
                 entry.review = JobReview.model_validate(row.content)
-                entry.result = verdict(entry.review, entry.fit.blockers, entry.fit.against)
+                entry.result = _verdict(entry, entry.review)
     return entries, profile
 
 
+def _verdict(entry: Entry, review: JobReview) -> dict[str, Any]:
+    return verdict(review, entry.fit.blockers, [*entry.fit.ruled_out, *entry.fit.against])
+
+
 def _rank(entry: Entry) -> tuple:
-    score = entry.result["score"] if entry.result else 0
-    return _ORDER[entry.verdict], -score, -entry.fit.score, entry.job.id
+    return _ORDER[entry.verdict], -entry.result["score"], -entry.fit.score, entry.job.id
 
 
 def today_list(entries: list[Entry], size: int) -> list[Entry]:
     return sorted((e for e in entries if e.for_today), key=_rank)[:size]
 
 
-def pending(entries: list[Entry]) -> list[Entry]:
-    """Shortlisted jobs Claude has not reviewed, or whose basis changed since."""
-    waiting = [e for e in entries if e.for_today and e.review is None]
-    return sorted(waiting, key=lambda e: -e.fit.score)
+def to_read(entries: list[Entry]) -> list[Entry]:
+    """Every job still in play that nobody has read, likeliest first."""
+    return sorted((e for e in entries if e.stage == "to read"), key=lambda e: -e.fit.score)
+
+
+def to_review(entries: list[Entry], top: int) -> list[Entry]:
+    """The best `top` jobs after the quick read, less those already reviewed."""
+    best = [e for e in entries if e.in_play and e.read and e.read.promoted]
+    best.sort(key=lambda e: (-e.read.points, -e.fit.score, e.job.id))
+    return [e for e in best[:top] if e.review is None]
+
+
+def progress(settings: Settings, entries: list[Entry]) -> dict[str, int]:
+    stages = Counter(e.stage for e in entries)
+    return {
+        "stored": len(entries),
+        **{s.replace(" ", "_"): n for s, n in sorted(stages.items())},
+        "worth_a_look": sum(e.for_today for e in entries),
+        "waiting_for_full_review": len(to_review(entries, settings.shortlist.full_reviews)),
+    }
 
 
 def refresh(settings: Settings, embedder: embeddings.Embedder | None = None) -> int:
@@ -149,9 +208,8 @@ def refresh(settings: Settings, embedder: embeddings.Embedder | None = None) -> 
     with open_session(settings) as session:
         searches = [s for s in load_searches(settings) if s.active]
         profile, _ = load_profile(settings)
-        roles = [r for s in searches for r in s.roles]
-        jobs = [j for j in session.scalars(select(Job)) if title_match(j.title, roles) > 0.5]
-        if not jobs:
+        jobs = list(session.scalars(select(Job)))
+        if not jobs or not searches:
             return 0
         texts = [embeddings.candidate_text(profile, s) for s in searches]
         texts += [embeddings.job_text(j) for j in jobs]
@@ -163,9 +221,10 @@ def entry_dict(entry: Entry) -> dict[str, Any]:
     out["urls"] = open_urls(entry.job)
     out |= {
         "search_id": entry.search.id,
-        "verdict": entry.verdict or "not reviewed",
+        "stage": entry.stage,
+        "verdict": entry.verdict,
         "matched_skills": entry.fit.skills[:12],
-        "against": [*entry.fit.blockers, *entry.fit.against],
+        "against": entry.fit.objections,
         "unknown": entry.fit.unknown,
     }
     if entry.result:
@@ -182,24 +241,76 @@ def get_shortlist(settings: Settings, limit: int | None = None) -> dict[str, Any
         shown = today_list(entries, limit or settings.shortlist.size)
         return {
             "jobs": [entry_dict(e) for e in shown],
-            "shortlisted": sum(e.for_today for e in entries),
-            "stored": len(entries),
-            "waiting_for_review": len(pending(entries)),
+            "progress": progress(settings, entries),
         }
 
 
-def review_queue(settings: Settings, limit: int = 5) -> dict[str, Any]:
-    """What Claude needs to review the best unreviewed jobs."""
+def quick_read_queue(settings: Settings, limit: int = 30) -> dict[str, Any]:
+    """Short extracts of the jobs nobody has read, for one search at a time."""
     refresh(settings)
     with open_session(settings) as session:
         entries, profile = load_entries(settings, session)
         if profile is None:
             return {"error": "There is no profile yet. Build it first (save_profile)."}
-        waiting = pending(entries)
-        ready = [e for e in waiting if e.job.description]
+        waiting = to_read(entries)
+        if not waiting:
+            return {"jobs": [], "left_after_these": 0}
+        search = waiting[0].search
+        chosen = [e for e in waiting if e.search.id == search.id][:limit]
+        return {
+            "candidate": candidate_brief(profile, search),
+            "jobs": [{"job_id": e.job.id, "text": extract(e.job)} for e in chosen],
+            "left_after_these": len(waiting) - len(chosen),
+        }
+
+
+def save_quick_reads(settings: Settings, reads: list[QuickRead]) -> dict[str, Any]:
+    saved, promising, errors = 0, 0, []
+    with open_session(settings) as session:
+        entries, profile = load_entries(settings, session)
+        if profile is None:
+            return {"saved": 0, "errors": ["There is no profile yet."]}
+        by_id = {e.job.id: e for e in entries}
+        for read in reads:
+            entry = by_id.get(read.job_id)
+            if entry is None or not entry.job.description:
+                errors.append(f"job {read.job_id}: not among the jobs to read.")
+                continue
+            brief = candidate_brief(profile, entry.search)
+            read, problems = check_quick_read(read, entry.job, brief)
+            if problems:
+                errors += problems
+                continue
+            session.merge(
+                QuickReadRow(
+                    job_id=read.job_id,
+                    basis=_hash(_advert(entry.job), brief),
+                    content=read.model_dump(mode="json"),
+                    created_at=utcnow(),
+                )
+            )
+            saved += 1
+            promising += read.promoted
+        session.commit()
+    return {"saved": saved, "promising": promising, "errors": errors}
+
+
+def review_queue(settings: Settings, limit: int = 5) -> dict[str, Any]:
+    """What Claude needs for a full review of the best jobs after the quick read."""
+    with open_session(settings) as session:
+        entries, profile = load_entries(settings, session)
+        if profile is None:
+            return {"error": "There is no profile yet. Build it first (save_profile)."}
+        ready = to_review(entries, settings.shortlist.full_reviews)
         chosen = ready[:limit]
         searches = {e.search.id: e.search for e in chosen}
-        return {
+        out: dict[str, Any] = {
+            "left_after_these": len(ready) - len(chosen),
+            "waiting_for_quick_read": len(to_read(entries)),
+        }
+        if not chosen:
+            return out | {"jobs": []}
+        return out | {
             "jobs": [
                 {
                     "job_id": e.job.id,
@@ -213,8 +324,6 @@ def review_queue(settings: Settings, limit: int = 5) -> dict[str, Any]:
             ],
             "searches": [dump_search(s) for s in searches.values()],
             "profile": _profile_brief(profile),
-            "left_after_these": len(ready) - len(chosen),
-            "no_description_ids": [e.job.id for e in waiting if not e.job.description][:10],
         }
 
 
@@ -257,7 +366,7 @@ def save_reviews(settings: Settings, reviews: list[JobReview]) -> dict[str, Any]
                     created_at=utcnow(),
                 )
             )
-            result = verdict(review, entry.fit.blockers, entry.fit.against)
+            result = _verdict(entry, review)
             saved.append({"job_id": review.job_id, "title": entry.job.title, **result})
         session.commit()
     return {"saved": saved, "errors": errors}
@@ -330,6 +439,7 @@ def prune(settings: Settings, apply: bool = False) -> dict[str, Any]:
             session.expunge_all()
             for i in range(0, len(ids), 500):
                 part = ids[i : i + 500]
+                session.execute(delete(QuickReadRow).where(QuickReadRow.job_id.in_(part)))
                 session.execute(delete(JobPosting).where(JobPosting.job_id.in_(part)))
                 session.execute(delete(Job).where(Job.id.in_(part)))
             session.commit()

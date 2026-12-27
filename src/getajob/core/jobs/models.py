@@ -103,6 +103,17 @@ class Review(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class QuickReadRow(Base):
+    """The cheap first read of a job; decides whether it gets a full review."""
+
+    __tablename__ = "quick_reads"
+
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
+    basis: Mapped[str] = mapped_column(String(64))
+    content: Mapped[dict[str, Any]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Application(Base):
     """What the user decided about a job, and how it is going."""
 

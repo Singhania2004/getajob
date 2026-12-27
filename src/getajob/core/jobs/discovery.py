@@ -107,7 +107,7 @@ def _fetch_details(
 
     def relevance(job: Job) -> tuple[bool, float]:
         fits = [evaluate(job, s, []) for s in searches]
-        close = [(f.shortlisted, f.score) for f in fits if f.title > 0.5 and not f.blockers]
+        close = [(f.eligible, f.score) for f in fits if f.eligible or f.title > 0.5]
         return max(close, default=(False, 0.0))
 
     now = utcnow()

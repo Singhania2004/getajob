@@ -68,6 +68,7 @@ class Shortlist(BaseModel):
 
     size: int = Field(default=10, ge=1, le=50)
     follow_up_days: int = Field(default=7, ge=1)
+    full_reviews: int = Field(default=15, ge=1, le=50)
 
 
 class Settings(BaseModel):

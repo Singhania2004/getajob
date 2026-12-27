@@ -19,7 +19,7 @@ uv run getajob open
 This opens a private page on your computer with the jobs worth your time, why each one fits or doesn't, and a button to the application.
 
 1. Choose **Find new jobs** (at most once an hour; it takes about two minutes).
-2. Tell Claude *"review my new jobs"*. It rates each job against your profile, quoting the advert.
+2. Tell Claude *"review my new jobs"*. A cheap helper reads them all, then Claude reviews the best in full.
 3. On **Today**: open the application, save it, or say *Not for me* and why, which improves the order.
 4. **Applied** reminds you to follow up after a week.
 
@@ -115,9 +115,15 @@ uv run getajob jobs --search <search-id>     # list what is stored
 
 ## How jobs are chosen
 
-1. **Rules, in code.** Title, place, level, pay, job type and your exclusions. Only what you stated firmly can block a job. Other doubts keep it off Today, but you can still find it under **All jobs** with the reason. If the advert doesn't state pay or experience, the job stays and is labelled.
-2. **Ranking, in code.** Matching skills, text similarity (a small model that runs on your computer; about 70 MB, downloaded once), place, age, and your earlier decisions.
-3. **Review, by Claude.** Four ratings: kind of work, skills, experience, your wishes. Each needs a quote from the advert, which the server checks, or is marked *not stated*. The server, not Claude, computes *Worth applying*, *Maybe* or *Skip*, and the job page shows the formula.
+Every job is considered; only the depth differs.
+
+1. **Rules, in code, for every job.** They drop only clear mismatches: wrong level, wrong place, or something you ruled out firmly. An unusual title never drops a job, and missing pay or experience is labelled, not punished. Dropped jobs stay under **All jobs** with the reason.
+2. **Quick read of everything left.** A helper on a cheaper Claude model reads a short extract of each advert, rates the fit from 1 to 5 and names any must-have you lack, with a quote. Jobs rated 3 or more, and unclear ones, move on. Missing must-haves only move a job down the order, because the cheaper model sometimes gets them wrong.
+3. **Full review of the best 15** (`shortlist.full_reviews`). Four ratings: kind of work, skills, experience, your wishes. Each needs a quote from the advert, which the server checks, or is marked *not stated*. The server, not Claude, computes *Worth applying*, *Maybe* or *Skip*, and the job page shows the formula.
+
+**Today** shows only fully reviewed jobs. **Waiting** shows what has not been read yet. Rules, text similarity (a small model that runs on your computer; about 70 MB, downloaded once) and your earlier decisions set the reading order.
+
+**Claude usage.** Both reading steps use your Claude plan; no API key is needed. Results are saved as they come, so a usage limit loses nothing. A job is read again only if its text or pay, your profile or your search changes, so editing your search means re-reading. Run `/usage` in Claude Code to see where you stand.
 
 A pay rule can depend on place, for example *"outside Delhi only above 8 LPA"*.
 
@@ -153,7 +159,7 @@ src/getajob/
   core/profile/     schema, ingest, grounding (evidence checks), conflicts, ids, store
   core/search/      job search schema, follow-up questions, store
   core/jobs/        discovery runs, deduplication, listing
-  core/match/       places, level, fit, text similarity, review checks
+  core/match/       places, level, fit, text similarity, quick-read and review checks
   core/shortlist.py what to show today, review queue, clean-up
   core/tracker.py   decisions, applications, follow-ups
   adapters/         job sources: JobSpy boards, Greenhouse and Lever, job page details
@@ -161,6 +167,7 @@ src/getajob/
   cli/main.py       Typer CLI
   web/              the local page
   migrations/       Alembic (run with `getajob init`)
+.claude/agents/     the quick-read helper
 tests/
 ```
 

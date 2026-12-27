@@ -1,8 +1,9 @@
 """Check one job against one search and the profile, without an LLM.
 
-``blockers`` come only from what the user stated as a rule. ``against`` are doubts, partly based
-on assumptions, so they keep a job off the shortlist but never hide it. ``unknown`` lists what
-the posting does not say.
+``blockers`` come only from what the user stated as a rule. ``ruled_out`` are clear mismatches of
+place or level: the job is not read further, but can still be found with its reason. ``against``
+are smaller doubts and ``unknown`` lists what the posting does not say; neither rules a job out.
+A different title never does either, because titles vary too much.
 """
 
 from __future__ import annotations
@@ -34,12 +35,17 @@ class Fit:
     level: LevelFit
     skills: list[str] = field(default_factory=list)
     blockers: list[str] = field(default_factory=list)
+    ruled_out: list[str] = field(default_factory=list)
     against: list[str] = field(default_factory=list)
     unknown: list[str] = field(default_factory=list)
 
     @property
-    def shortlisted(self) -> bool:
-        return self.title > 0.5 and not self.blockers and not self.against
+    def eligible(self) -> bool:
+        return not self.blockers and not self.ruled_out
+
+    @property
+    def objections(self) -> list[str]:
+        return [*self.blockers, *self.ruled_out, *self.against]
 
 
 def title_match(title: str, roles: list[str]) -> float:
@@ -148,17 +154,15 @@ def evaluate(
     place = location_fit(job.locations, job.work_mode, search)
     level = level_fit(search, job.title, job.experience, job.description)
     fit = Fit(0, title, place, level)
-    if title <= 0.5:
-        fit.against.append("title differs from your roles")
     if place.status == "elsewhere":
         firm = search.locations.strength == "must"
-        (fit.blockers if firm else fit.against).append("outside the places you listed")
+        (fit.blockers if firm else fit.ruled_out).append("outside the places you listed")
     elif place.status == "unknown":
         fit.unknown.append("location unclear")
     if level.status in ("too_senior", "too_junior"):
         firm = search.seniority.strength == "must"
         reason = f"{level.status.replace('_', ' ')}: {level.note}"
-        (fit.blockers if firm else fit.against).append(reason)
+        (fit.blockers if firm else fit.ruled_out).append(reason)
     elif level.status == "unknown":
         fit.unknown.append("experience not stated")
     _check_choice(fit, search.employment_types, employment(job), "employment type")

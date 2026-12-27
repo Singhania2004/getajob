@@ -6,7 +6,7 @@ from getajob.core import shortlist
 from getajob.core.db import migrate
 from getajob.core.jobs.models import JobPosting, SourceRun
 from getajob.web import app as web
-from test_shortlist import raw, ready, review, store  # noqa: F401
+from test_shortlist import raw, read, ready, review, store  # noqa: F401
 
 
 @pytest.fixture
@@ -31,6 +31,14 @@ def test_today_shows_reasons_and_the_link(client, ready):  # noqa: F811
     assert "1 year of experience" in detail and "Score 100 of 100" in detail
 
 
+def test_waiting_explains_the_quick_read(client, ready):  # noqa: F811
+    [job_id] = store(ready, raw("1"))
+    assert "Hospital 1" not in client.get("/").text and "1 not read yet" in client.get("/").text
+    shortlist.save_quick_reads(ready, [read(job_id, 4)])
+    page = client.get("/?view=waiting").text
+    assert "fit 4 of 5: Ward nursing." in page and "Promising" in page
+
+
 def test_decisions_move_jobs_between_lists(client, ready):  # noqa: F811
     [job_id] = store(ready, raw("1"))
     url = f"/job/{job_id}/status"
@@ -41,7 +49,7 @@ def test_decisions_move_jobs_between_lists(client, ready):  # noqa: F811
     client.post(url, data={"status": "applied", "note": "Spoke to Sam"})
     assert "Spoke to Sam" in client.get(f"/job/{job_id}").text
     client.post(url, data={"status": "undo"})
-    assert "Hospital 1" in client.get("/").text
+    assert "Hospital 1" in client.get("/?view=waiting").text
     assert "Unknown status" in client.post(url, data={"status": "nonsense"}).text
 
 
@@ -51,7 +59,7 @@ def test_hostile_adverts_are_harmless(client, ready):  # noqa: F811
     with shortlist.open_session(ready) as session:
         session.scalars(select(JobPosting)).one().url = "javascript:alert(1)"
         session.commit()
-    for path in ("/", f"/job/{job_id}", "/?view=all"):
+    for path in ("/", "/?view=waiting", f"/job/{job_id}", "/?view=all"):
         reply = client.get(path)
         assert evil not in reply.text and "javascript:" not in reply.text
         assert "script-src 'self'" in reply.headers["content-security-policy"]

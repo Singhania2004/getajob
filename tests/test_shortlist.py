@@ -10,6 +10,7 @@ from getajob.core import shortlist, tracker
 from getajob.core.db import migrate
 from getajob.core.jobs.models import Embedding, Job
 from getajob.core.jobs.store import save_jobs
+from getajob.core.match.quick import QuickRead, extract
 from getajob.core.match.review import JobReview, plain_text
 from getajob.core.profile.schema import Profile
 from getajob.core.profile.store import _write_yaml
@@ -71,31 +72,109 @@ def review(job_id, **changes):
     return JobReview.model_validate(base | changes)
 
 
-def test_shortlist_leaves_out_what_does_not_fit(ready):
+def read(job_id, fit=5, **fields):
+    return QuickRead(job_id=job_id, fit=fit, reason="Ward nursing.", **fields)
+
+
+def approve(settings, *ids):
+    result = shortlist.save_reviews(settings, [review(i) for i in ids])
+    assert result["errors"] == []
+
+
+def stages(settings):
+    return shortlist.get_shortlist(settings)["progress"]
+
+
+def test_rules_drop_only_clear_mismatches(ready):
     store(
         ready,
         raw("1"),
         raw("2", title="Senior Staff Nurse"),
         raw("3", locations=["Paris, France"]),
         raw("4", title="Porter"),
+        raw("5", description=None),
     )
     found = shortlist.get_shortlist(ready)
-    assert [j["company"] for j in found["jobs"]] == ["Hospital 1"]
-    assert found["stored"] == 4 and found["waiting_for_review"] == 1
-    assert found["jobs"][0]["urls"] and found["jobs"][0]["verdict"] == "not reviewed"
+    assert found["jobs"] == []  # nothing has been read yet
+    p = found["progress"]
+    assert (p["to_read"], p["ruled_out"], p["no_description"]) == (2, 2, 1)
 
 
-def test_review_round_trip(ready):
-    [good, poor] = store(ready, raw("1"), raw("2"))
+def test_three_passes(ready):
+    good, poor, other = store(ready, raw("1"), raw("2"), raw("3", title="Porter"))
+    queue = shortlist.quick_read_queue(ready, limit=2)
+    assert len(queue["jobs"]) == 2 and queue["left_after_these"] == 1
+    assert "Wound care" in queue["candidate"] and "asha@example.com" not in queue["candidate"]
+    assert shortlist.review_queue(ready)["waiting_for_quick_read"] == 3
+
+    saved = shortlist.save_quick_reads(ready, [read(good), read(poor, 3), read(other, 1)])
+    assert saved == {"saved": 3, "promising": 2, "errors": []}
+    assert shortlist.quick_read_queue(ready)["jobs"] == []
     queue = shortlist.review_queue(ready)
-    assert {j["job_id"] for j in queue["jobs"]} == {good, poor}
+    assert [j["job_id"] for j in queue["jobs"]] == [good, poor]
     assert "email" not in queue["profile"]["basics"] and "**" not in queue["jobs"][0]["posting"]
+
     weak = {"rating": "weak", "reason": "Not it.", "job_quote": "Staff Nurse"}
     result = shortlist.save_reviews(ready, [review(good), review(poor, role=weak)])
-    assert result["errors"] == []
     assert [r["verdict"] for r in result["saved"]] == ["apply", "skip"]
     found = shortlist.get_shortlist(ready)
-    assert [j["id"] for j in found["jobs"]] == [good] and found["waiting_for_review"] == 0
+    assert [j["id"] for j in found["jobs"]] == [good] and found["jobs"][0]["urls"]
+    assert found["progress"]["waiting_for_full_review"] == 0
+    assert found["progress"]["set_aside"] == 1
+
+
+def test_only_the_best_get_a_full_review(ready):
+    ready.shortlist.full_reviews = 2
+    ids = store(ready, *(raw(str(i)) for i in range(4)))
+    shortlist.save_quick_reads(
+        ready, [read(i, fit) for i, fit in zip(ids, (3, 5, 4, 3), strict=True)]
+    )
+    assert [j["job_id"] for j in shortlist.review_queue(ready)["jobs"]] == [ids[1], ids[2]]
+    approve(ready, ids[1])
+    assert [j["job_id"] for j in shortlist.review_queue(ready)["jobs"]] == [ids[2]]
+
+
+def test_unmet_needs_change_the_order_but_never_drop_a_job(ready):
+    need = {"need": "One year of experience", "quote": "1 year of experience"}
+    assert read(1, 3, unmet=[need]).promoted and not read(1, 2).promoted
+    assert read(1, 5, unmet=[need]).points == 4
+    assert read(1, 1, unclear=True).promoted
+
+
+@pytest.mark.parametrize(
+    "unmet",
+    [
+        {"need": "Surgery", "quote": "ten years of surgery"},
+        {"need": "A BLS card from Kaplan", "quote": "wound care"},
+    ],
+)
+def test_invented_quick_reads_are_rejected(ready, unmet):
+    [job_id] = store(ready, raw("1"))
+    result = shortlist.save_quick_reads(ready, [read(job_id, unmet=[unmet])])
+    assert result["saved"] == 0 and result["errors"]
+    invented = QuickRead(job_id=job_id, fit=4, reason="Pays 90000 at Bupa.")
+    assert shortlist.save_quick_reads(ready, [invented])["saved"] == 1
+    with shortlist.open_session(ready) as session:
+        [entry] = shortlist.load_entries(ready, session)[0]
+    assert entry.read.fit == 4 and "Bupa" not in entry.read.reason
+
+
+def test_extract_is_short_and_keeps_requirements():
+    filler = "\n".join(f"We enjoy lunch together, story {i}." for i in range(300))
+    needs = "You must hold a nursing licence.\nMinimum 2 years on a ward.\nSalary: 30000"
+    text = extract(Job(title="Nurse", company="A", locations=[], employment_types=[],
+                       description=f"{filler}\n{needs}"))  # fmt: skip
+    assert "licence" in text and "Minimum 2 years" in text and len(text) <= 1600
+
+
+def test_another_site_adding_a_place_keeps_the_review(ready):
+    [job_id] = store(ready, raw("1"))
+    shortlist.save_quick_reads(ready, [read(job_id)])
+    approve(ready, job_id)
+    again = raw("1").model_copy(update={"source": "naukri", "locations": ["Leeds", "York, UK"]})
+    assert store(ready, again) == []
+    found = shortlist.get_shortlist(ready)
+    assert len(found["jobs"][0]["locations"]) == 3 and found["jobs"][0]["verdict"] == "apply"
 
 
 @pytest.mark.parametrize(
@@ -131,10 +210,11 @@ def test_verdict_is_held_back_by_doubts(ready):
 
 def test_review_expires_when_the_request_changes(ready):
     [job_id] = store(ready, raw("1"))
-    shortlist.save_reviews(ready, [review(job_id)])
+    shortlist.save_quick_reads(ready, [read(job_id)])
+    approve(ready, job_id)
     changed = shortlist.load_searches(ready)[0].model_copy(update={"notes": "No nights"})
     save_search(ready, changed)
-    assert shortlist.get_shortlist(ready)["waiting_for_review"] == 1
+    assert stages(ready)["to_read"] == 1
 
 
 def test_tracking(ready):
@@ -162,6 +242,7 @@ def test_undo_and_learning_from_decisions(ready):
         raw("2", title="Staff Nurse, Nights"),
         raw("3", title="Staff Nurse, Children"),
     )
+    approve(ready, a, b, c)
 
     def order():
         return [j["id"] for j in shortlist.get_shortlist(ready)["jobs"]]
@@ -210,7 +291,7 @@ def test_similarity_is_cached_and_optional(ready):
 
     store(ready, raw("3", description="Another advert."))
     assert shortlist.refresh(ready, offline) == 0
-    assert len(shortlist.get_shortlist(ready)["jobs"]) == 3
+    assert stages(ready)["to_read"] == 3
 
 
 def test_markdown_marks_are_removed_but_content_is_kept():

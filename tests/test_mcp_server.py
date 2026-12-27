@@ -37,6 +37,8 @@ def test_health_tool_over_stdio(tmp_path):
                 "get_job",
                 "get_shortlist",
                 "get_review_queue",
+                "get_quick_reads",
+                "save_quick_reads",
                 "save_reviews",
                 "update_application",
                 "list_applications",

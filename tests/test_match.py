@@ -133,7 +133,7 @@ def test_pay_minimum_that_depends_on_place(fields, blocked, unknown):
 def test_only_stated_rules_block():
     away = job(locations=["Paris, France"], title="Senior Data Analyst")
     soft = evaluate(away, search(locations={"values": ["UK"]}, seniority={"values": ["entry"]}), [])
-    assert not soft.blockers and len(soft.against) == 2 and not soft.shortlisted
+    assert not soft.blockers and len(soft.ruled_out) == 2 and not soft.eligible
     firm = evaluate(away, search(locations={"values": ["UK"], "strength": "must"}), [])
     assert firm.blockers
     assert evaluate(job(), search(exclude_companies=["ACME Ltd"]), []).blockers
@@ -163,3 +163,7 @@ def test_plausible_keeps_doubtful_jobs():
     assert plausible("Data Analyst", ["Site 4"], None, [s])
     assert not plausible("Data Analyst", ["Paris, France"], None, [s])
     assert not plausible("Legal Counsel", ["Leeds, UK"], None, [s])
+
+
+def test_an_odd_title_does_not_rule_a_job_out():
+    assert evaluate(job(title="Insights Associate"), search(), []).eligible

@@ -29,4 +29,5 @@ proxies = []
 
 [shortlist]
 size = 10            # jobs shown under Today
+full_reviews = 15    # the best jobs after the quick read; more costs more Claude usage
 follow_up_days = 7   # when to remind you after applying

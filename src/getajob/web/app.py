@@ -9,6 +9,7 @@ import logging
 import socket
 import threading
 import webbrowser
+from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -43,7 +44,13 @@ log = logging.getLogger("getajob.web")
 HERE = Path(__file__).parent
 PER_PAGE = 30
 SEARCH_GAP = timedelta(hours=1)  # keeps repeated clicks from hammering the job boards
-VIEWS = {"today": "Today", "saved": "Saved", "applied": "Applied", "all": "All jobs"}
+VIEWS = {
+    "today": "Today",
+    "waiting": "Waiting",
+    "saved": "Saved",
+    "applied": "Applied",
+    "all": "All jobs",
+}
 _COMPANY_PAGES = {"greenhouse", "lever"}
 _CSP = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
 _CSP += "img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
@@ -90,7 +97,9 @@ def _card(entry: Entry, rank: int | None = None) -> dict[str, Any]:
         "review": entry.review,
         "skills": entry.fit.skills[:8],
         "level": entry.fit.level.note,
-        "against": [*entry.fit.blockers, *entry.fit.against],
+        "against": entry.fit.objections,
+        "stage": entry.stage,
+        "read": entry.read,
         "unknown": entry.fit.unknown,
         "links": _links(job),
         "freshness": _freshness(job),
@@ -160,6 +169,19 @@ def create_app(settings: Settings) -> Starlette:
             if view == "today":
                 chosen = shortlist.today_list(entries, settings.shortlist.size)
                 cards = [_card(e, i) for i, e in enumerate(chosen, 1)]
+            elif view == "waiting":
+                order = {"promising": 0, "to read": 1, "no description": 2}
+                found = [e for e in entries if e.stage in order]
+                found.sort(
+                    key=lambda e: (
+                        order[e.stage],
+                        -e.read.points if e.read else 0,
+                        -e.fit.score,
+                        e.job.id,
+                    )
+                )
+                total = len(found)
+                cards = [_card(e) for e in found[(page - 1) * PER_PAGE : page * PER_PAGE]]
             elif view == "saved":
                 cards = [_card(e) for e in entries if e.app and e.app.status == "saved"]
             elif view == "applied":
@@ -173,9 +195,9 @@ def create_app(settings: Settings) -> Starlette:
                     e
                     for e in entries
                     if wanted <= set(tokens(f"{e.job.title} {e.job.company}"))
-                    and (query or e.fit.title > 0.5)
+                    and (query or e.fit.eligible or e.fit.title > 0.5)
                 ]
-                found.sort(key=lambda e: (not e.fit.shortlisted, -e.fit.score, e.job.id))
+                found.sort(key=lambda e: (not e.fit.eligible, -e.fit.score, e.job.id))
                 total = len(found)
                 cards = [_card(e) for e in found[(page - 1) * PER_PAGE : page * PER_PAGE]]
             return render(
@@ -189,9 +211,9 @@ def create_app(settings: Settings) -> Starlette:
                 message=request.query_params.get("message") or finder.message,
                 has_profile=profile is not None,
                 has_search=any(s.active for s in load_searches(settings)),
+                progress=Counter(e.stage for e in entries),
+                worth=sum(e.for_today for e in entries),
                 stored=len(entries),
-                shortlisted=sum(e.for_today for e in entries),
-                waiting=len(shortlist.pending(entries)),
                 due=sum(_card(e)["due"] for e in entries if e.app),
                 quality=quality,
             )

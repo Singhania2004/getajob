@@ -32,8 +32,7 @@ def discover(
     report = discovery.discover(settings, searches, sources)
     shortlist.refresh(settings)
     today = shortlist.get_shortlist(settings)
-    report["shortlisted"] = today["shortlisted"]
-    report["waiting_for_review"] = today["waiting_for_review"]
+    report["progress"] = today["progress"]
     return report
 
 

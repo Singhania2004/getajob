@@ -4,7 +4,11 @@
 {% elif c.verdict == "apply" %}<span class="tag apply">Worth applying</span>
 {% elif c.verdict == "maybe" %}<span class="tag maybe">Maybe</span>
 {% elif c.verdict == "skip" %}<span class="tag skip">Skip</span>
-{% else %}<span class="tag">Not reviewed yet</span>{% endif %}
+{% elif c.stage == "promising" %}<span class="tag">Promising, full review next</span>
+{% elif c.stage == "set aside" %}<span class="tag skip">Set aside</span>
+{% elif c.stage == "ruled out" %}<span class="tag skip">Ruled out</span>
+{% elif c.stage == "no description" %}<span class="tag">Description not fetched yet</span>
+{% else %}<span class="tag">Not read yet</span>{% endif %}
 {% endmacro %}
 
 {% macro facts(c) %}
@@ -16,6 +20,11 @@
   <li>{{ c.level | capitalize if c.level else "Experience not stated" }}</li>
   {% if c.posted_ago %}<li>Posted {{ c.posted_ago }}</li>{% endif %}
 </ul>
+{% endmacro %}
+
+{% macro quick(c) %}
+{% if c.read and not c.review %}<p>Quick read, fit {{ c.read.fit }} of 5: {{ c.read.reason }}</p>
+{% if c.read.unmet %}<p class="muted">You may not meet: {% for u in c.read.unmet %}{{ u.need }} (<q>{{ u.quote }}</q>){{ "; " if not loop.last }}{% endfor %}</p>{% endif %}{% endif %}
 {% endmacro %}
 
 {% macro actions(c, next) %}

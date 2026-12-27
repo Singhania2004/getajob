@@ -21,12 +21,13 @@ uv run getajob prune       # preview unrelated jobs; --apply backs up, then remo
 - **Never apply to jobs automatically.** The user reviews and approves everything.
 - **Settle data problems with a safe, recorded default,** not by asking the user (pattern: `core/profile/conflicts.py`).
 - **Job wishes are free text first.** Claude structures them with `save_search`; ask only about the gaps `core/search/questions.py` returns. `null` means not discussed, empty `values` means no preference.
-- **Only what the user stated can hide a job** (`must`, `blockers`). Assumptions and doubts go to `against`; what an advert omits goes to `unknown` and is shown, never guessed.
+- **Only what the user stated can hide a job** (`must`, `blockers`). Clear mismatches of place or level go to `ruled_out`, smaller doubts to `against`; a title alone never rejects; what an advert omits goes to `unknown` and is shown, never guessed.
 - **Store only what a source says.** Unknown stays null. Merge duplicates only when sure: a duplicate is better than a hidden job.
 
 ## Architecture rules
 - **Core makes no LLM calls** and does not use MCP sampling. Tools return context to Claude and accept results back through validating tools (`save_profile`, `save_reviews`).
 - **No fabrication, enforced in code.** Claude's output must cite profile item IDs or quote the source, and code computes scores and verdicts. Test every validator with deliberately fabricated input.
+- **Three passes, to save the user's Claude allowance:** rules on every job, the `job-reader` agent (cheap model, short extracts) on the rest, full review of the top `full_reviews`. Keep tool output and prompts short.
 - **`data/profile.yaml` is the source of truth.** The user's hand edits are trusted. Item IDs are never reused or changed.
 - **Keep the CLI, MCP tools and web page thin.** Logic lives in `core/` or `adapters/`.
 - **Adapters:** `fetch()` returns errors, never raises. Every request is logged in `source_runs`, which drives rotation and cooldowns. Configure sources in `config.toml` and `companies.toml`, not code.

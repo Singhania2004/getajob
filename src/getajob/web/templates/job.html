@@ -10,6 +10,7 @@
   {{ p.actions(c, "/job/" ~ c.id) }}
   <form method="post" action="/job/{{ c.id }}/check" class="check"><input type="hidden" name="next" value="/job/{{ c.id }}"><span class="muted">{{ c.freshness }}</span> {% if c.is_open %}<button class="quiet">Check if it is still open</button>{% endif %}</form>
 
+  {{ p.quick(c) }}
   {% if c.review %}
   <h2>Why</h2>
   <p>{{ c.review.summary }}</p>
