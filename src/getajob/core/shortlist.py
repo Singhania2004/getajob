@@ -6,7 +6,7 @@ import hashlib
 import json
 import sqlite3
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, timedelta
@@ -279,7 +279,10 @@ def get_shortlist(
 
 
 def quick_read_queue(
-    settings: Settings, limit: int = 30, where: list[str] | None = None
+    settings: Settings,
+    limit: int = 30,
+    where: list[str] | None = None,
+    skip: Collection[int] = (),
 ) -> dict[str, Any]:
     """Short extracts of the jobs nobody has read, for one search at a time."""
     refresh(settings)
@@ -287,7 +290,7 @@ def quick_read_queue(
         entries, profile = load_entries(settings, session)
         if profile is None:
             return {"error": "There is no profile yet. Build it first (save_profile)."}
-        waiting = to_read(_within(entries, where))
+        waiting = [e for e in to_read(_within(entries, where)) if e.job.id not in skip]
         if not waiting:
             return {"jobs": [], "left_after_these": 0}
         search = waiting[0].search
@@ -331,7 +334,10 @@ def save_quick_reads(settings: Settings, reads: list[QuickRead]) -> dict[str, An
 
 
 def review_queue(
-    settings: Settings, limit: int = 5, where: list[str] | None = None
+    settings: Settings,
+    limit: int = 5,
+    where: list[str] | None = None,
+    skip: Collection[int] = (),
 ) -> dict[str, Any]:
     """What Claude needs for a full review of the best jobs after the quick read."""
     with open_session(settings) as session:
@@ -339,6 +345,7 @@ def review_queue(
         if profile is None:
             return {"error": "There is no profile yet. Build it first (save_profile)."}
         ready = to_review(entries, settings.shortlist.full_reviews, where)
+        ready = [e for e in ready if e.job.id not in skip]
         chosen = ready[:limit]
         searches = {e.search.id: e.search for e in chosen}
         out: dict[str, Any] = {
@@ -448,24 +455,33 @@ def change_search(settings: Settings, search: JobSearch) -> dict[str, Any]:
     return result
 
 
-def add_answers(settings: Settings, facts: list[Fact], lacks: list[str]) -> dict[str, Any]:
-    """Save the user's answers without expiring readings: one more fact is not worth rereading."""
+def _keeping_readings[T](settings: Settings, change: Callable[[], T]) -> T:
+    """Change the profile without expiring readings: a small change is not worth rereading."""
     with open_session(settings) as session:
         entries, _ = load_entries(settings, session)
         reads = {e.job.id for e in entries if e.read}
         reviews = {e.job.id for e in entries if e.review}
-    result = profile_store.add_answers(settings, facts, lacks)
-    if result["saved"]:
-        with open_session(settings) as session:
-            entries, profile = load_entries(settings, session)
-            for e in entries:
-                if e.job.id in reads:
-                    row = session.get(QuickReadRow, e.job.id)
-                    row.basis = _read_basis(e.job, e.search, profile)
-                if e.job.id in reviews:
-                    session.get(Review, e.job.id).basis = _basis(e.job, e.search, profile)
-            session.commit()
+    result = change()
+    with open_session(settings) as session:
+        entries, profile = load_entries(settings, session)
+        for e in entries:
+            if e.job.id in reads:
+                row = session.get(QuickReadRow, e.job.id)
+                row.basis = _read_basis(e.job, e.search, profile)
+            if e.job.id in reviews:
+                session.get(Review, e.job.id).basis = _basis(e.job, e.search, profile)
+        session.commit()
     return result
+
+
+def add_answers(settings: Settings, facts: list[Fact], lacks: list[str]) -> dict[str, Any]:
+    """Save the user's answers to questions about their skills."""
+    return _keeping_readings(settings, lambda: profile_store.add_answers(settings, facts, lacks))
+
+
+def edit_profile(settings: Settings, change: Callable[[Profile], None]) -> None:
+    """Save the user's own edit from the page."""
+    _keeping_readings(settings, lambda: profile_store.edit_profile(settings, change))
 
 
 def backup(settings: Settings) -> Path:

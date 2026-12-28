@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from getajob.config import Settings
 from getajob.core.db import ProfileVersion, make_engine, make_session_factory
-from getajob.core.files import format_errors, write_yaml
+from getajob.core.files import format_errors, read_yaml, write_yaml
 from getajob.core.profile.conflicts import decisions, resolve_conflicts
 from getajob.core.profile.grounding import check_profile, user_stated
 from getajob.core.profile.ids import assign_ids, duplicate_ids
@@ -43,7 +44,7 @@ def _read_yaml(path: Path) -> Profile | None:
     if not path.is_file():
         return None
     try:
-        profile = Profile.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+        profile = Profile.model_validate(read_yaml(path))
     except ValidationError as exc:
         raise ProfileError(f"{path} is invalid: {format_errors(exc)}") from exc
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
@@ -156,6 +157,26 @@ def save_profile(
                 "decisions": decisions(profile),
                 "user_stated": user_stated(profile),
             }
+    finally:
+        engine.dispose()
+
+
+def edit_profile(settings: Settings, change: Callable[[Profile], None]) -> None:
+    """The user's own edit. It is trusted, like an edit of profile.yaml."""
+    engine, session = _session(settings)
+    try:
+        with session:
+            profile, _, _ = _load(session, settings.profile_path)
+            if profile is None:
+                raise ProfileError("There is no profile yet. Build it first.")
+            profile = profile.model_copy(deep=True)
+            change(profile)
+            try:
+                profile = Profile.model_validate(profile.model_dump())
+            except ValidationError as exc:
+                raise ProfileError(f"Not saved: {format_errors(exc)}") from exc
+            _write_yaml(settings.profile_path, profile)
+            _load(session, settings.profile_path)  # gives new items an id and keeps a version
     finally:
         engine.dispose()
 

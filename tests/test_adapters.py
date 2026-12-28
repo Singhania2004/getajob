@@ -89,6 +89,21 @@ def test_remote_searches_cover_the_country_once(settings):
     ]
 
 
+def test_a_city_or_remote_searches_both_in_turn(settings):
+    settings.jobspy.sites = ["indeed"]
+    wish = {"roles": ["Chef", "Baker"], "locations": places("Lyon, France")}
+
+    def asked(**modes):
+        tasks, _ = JobSpyAdapter(settings).tasks([search(**wish, work_modes=modes)])
+        return [(t.params["term"], t.params["location"], t.params["remote"]) for t in tasks]
+
+    assert asked(values=["remote"]) == [
+        ("Chef", "Lyon, France", False), ("Baker", "France", True),
+        ("Chef", "France", True), ("Baker", "Lyon, France", False),
+    ]  # fmt: skip
+    assert {x[1] for x in asked(values=["remote"], strength="must")} == {"France"}
+
+
 def test_rows_become_jobs_without_invented_facts(settings, scrape):
     calls, replies = scrape
     guess = {**ROW, "id": "in-2", "salary_source": "estimated"}

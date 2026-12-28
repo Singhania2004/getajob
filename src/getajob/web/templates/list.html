@@ -1,10 +1,36 @@
 {% extends "base.html" %}
 {% import "parts.html" as p with context %}
+{% import "icons.html" as i %}
 {% block title %}{{ views[view] }} · getajob{% endblock %}
+{% macro review_button() %}
+{% if waiting.read or waiting.review %}<form method="post" action="/ai/review" class="callout"><input type="hidden" name="next" value="/?view={{ view }}">{% for w in active.where %}<input type="hidden" name="where" value="{{ w }}">{% endfor %}
+  {{ i.icon("spark") }}<p>{% if waiting.read %}<b>Jobs not read yet: {{ waiting.read }}.</b> The AI reads them briefly, then reviews up to {{ full_reviews }} of the best in full.{% else %}<b>Promising jobs waiting for a full review: {{ waiting.review }}.</b>{% endif %}{% if active.where %} Only the places you filtered.{% endif %}</p>
+  <button class="primary" {% if ai_state.running %}disabled{% endif %}>Review new jobs</button></form>{% endif %}
+{% endmacro %}
+{% macro steps() %}
+{% set done = [has_profile, has_search, stored > 0, worth > 0] %}
+<ol class="steps">
+  {% for title, text, link, label in [
+    ("Build my profile", "Add your resume. The AI turns it into a profile you can correct.", "/profile", "Add my resume"),
+    ("Say what you want", "Describe the job in your own words, the way you'd tell a friend.", "/searches", "Describe the job"),
+    ("Find new jobs", "Searches the job boards and company pages. Takes about three minutes.", "", "Find new jobs"),
+    ("Review new jobs", "The AI reads every match and keeps the ones worth your evening.", "", ""),
+  ] %}
+  {% set now = not done[loop.index0] and (loop.first or done[loop.index0 - 1]) %}
+  <li class="{{ 'done' if done[loop.index0] else 'now' if now }}">
+    <span class="num">{% if done[loop.index0] %}{{ i.icon("check") }}<span class="hidden">Done</span>{% else %}{{ loop.index }}{% endif %}</span>
+    <div><h2>{{ title }}</h2><p>{{ text }}</p>
+    {% if now and link %}<a class="primary" href="{{ link }}">{{ label }}</a>
+    {% elif now and label %}<form method="post" action="/search"><button class="primary" {% if searching %}disabled{% endif %}>{{ label }}</button></form>
+    {% elif now %}{{ review_button() }}{% endif %}</div>
+  </li>{% endfor %}
+</ol>
+{% endmacro %}
 {% block body %}
-<h1>{{ views[view] }}</h1>
+{% set starting = view == "today" and not cards and not worth and not active %}
+<h1>{{ "Let's find you a job" if starting else views[view] }}</h1>
 
-{% if has_search %}
+{% if has_search and stored %}
 <details class="filters" {% if active %}open{% endif %}>
   <summary>Filter{% if active %}: on, {{ hidden }} jobs hidden{% endif %}</summary>
   <form>
@@ -25,34 +51,46 @@
 </details>
 {% endif %}
 
-{% if view == "today" %}
-  {% if not has_profile %}<p class="hint">Start by telling Claude: <q>Build my profile from my resume.</q></p>
-  {% elif not has_search %}<p class="hint">Tell Claude what kind of job you want, in your own words. Your list appears here after that.</p>
-  {% else %}
-  <p class="lead">{% if cards %}The best {{ cards | length }} of {{ worth }} worth a look, out of {{ stored }} jobs found. All of them were read in full.{% endif %}</p>
-  {% if progress["to read"] or progress["promising"] %}<p class="hint">{{ progress["to read"] }} not read yet, {{ progress["promising"] }} promising. Better jobs may be <a href="/?view=waiting">among them</a>. Tell Claude: <q>Review my new jobs.</q></p>{% endif %}
-  {% endif %}
+{% if starting %}
+  <p class="lead">Four steps, then it's a daily habit of a few minutes. Nothing is ever sent for you.</p>
+  {{ steps() }}
+{% elif view == "today" %}
+  {% if cards %}<p class="lead">The best {{ cards | length }} of {{ worth }} worth a look. All of them were read in full.</p>{% endif %}
+  {% if not active %}
+  <ol class="funnel" aria-label="How {{ stored }} jobs became {{ worth }}">
+    <li><b>{{ "{:,}".format(stored) }}</b>found</li><li><b>{{ "{:,}".format(stored - progress["ruled out"] - progress["closed"]) }}</b>right place and level</li><li><b>{{ in_full }}</b>good enough to read in full</li><li><b>{{ worth }}</b>for you to decide on</li>
+  </ol>
+  {% if cards | length < 10 and not waiting.read and not waiting.review and not searching %}<p class="hint">Want more? Each search covers only some of your job titles and places, so that the sites don't block you. Choose <b>Find new jobs</b> again after an hour to cover more. <a href="/?view=all">See what happened to every job</a></p>{% endif %}{% endif %}
+  {{ review_button() }}
 {% elif view == "waiting" %}
-  <p class="lead">{{ progress["promising"] }} promising, {{ progress["to read"] }} not read yet, {{ progress["no description"] }} without a description. {{ progress["set aside"] }} set aside and {{ progress["ruled out"] }} ruled out are under All jobs, with the reason.</p>
-  {% if progress["no description"] %}<p class="hint">Claude can only review jobs that have a description. Some sites limit how fast these can be read, so a few more are fetched after each search. Until then, open the advert to read it.</p>{% endif %}
+  <p class="lead">{{ progress["promising"] }} promising, {{ progress["to read"] }} not read yet, {{ progress["no description"] }} without a description. Every other job is under <a href="/?view=all">All jobs</a>, with the reason.</p>
+  {% if progress["no description"] %}<p class="hint">Only jobs that have a description can be reviewed. Some sites limit how fast these can be read, so a few more are fetched after each search. Until then, open the advert to read it.</p>{% endif %}
+  {{ review_button() }}
 {% elif view == "all" %}
   <form class="search" role="search">
-    <input type="hidden" name="view" value="all">
+    <input type="hidden" name="view" value="all">{% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
     <label for="q">Title or company</label>
     <input id="q" name="q" type="search" value="{{ query }}">
     <button>Search</button>
   </form>
-  <p class="lead">{{ total }} jobs{% if not query %} that could suit you or have a title like your roles. Search to look through everything stored{% endif %}.</p>
+  {% set q = ("&q=" ~ (query | urlencode)) if query else "" %}
+  <nav class="groups" aria-label="Groups"><a href="/?view=all{{ q }}" {% if not show %}aria-current="page"{% endif %}>All <b>{{ groups | sum(attribute=3) }}</b></a>
+    {% for key, label, why, n in groups %}<a href="/?view=all&show={{ key }}{{ q }}" {% if key == show %}aria-current="page"{% endif %}>{{ label }} <b>{{ n }}</b></a>{% endfor %}</nav>
+  {% for key, label, why, n in groups if key == show %}<p class="lead">{{ why }}</p>{% endfor %}
+  {% if query %}<p class="lead">{{ total }} match “{{ query }}”.</p>{% endif %}
 {% endif %}
 
 {% if cards %}
 <ol class="jobs">
   {% for c in cards %}
   <li class="job">
+    {{ p.ring(c) }}
+    <div class="body">
     <div class="top">{{ p.verdict(c) }}{% if c.is_new %} <span class="tag new">New</span>{% endif %}{% if c.due %}<span class="tag maybe">Follow up now</span>{% endif %}</div>
     <h2><a href="/job/{{ c.id }}">{{ c.title }}</a></h2>
     <p class="company">{{ c.company }}</p>
     {{ p.facts(c) }}
+    {{ p.meters(c) }}
     {{ p.quick(c) }}
     {% if c.maybe_remote %}<p class="muted">May be remote: <q>{{ c.maybe_remote }}</q></p>{% endif %}
     {% if c.review %}<p>{{ c.review.summary }}</p>
@@ -60,23 +98,27 @@
     {% if c.review and c.review.gaps %}<p class="muted">You may be missing: {{ c.review.gaps | join("; ") }}</p>{% endif %}
     {% if c.against %}<p class="muted">Against: {{ c.against | join("; ") }}</p>{% endif %}
     <p class="muted">{{ c.freshness }}{% if c.app and c.app.applied_on %} · Applied {{ c.app.applied_on.strftime("%d %b %Y") }}{% endif %}{% if c.app and c.app.follow_up_on %} · Follow up {{ c.app.follow_up_on.strftime("%d %b") }}{% endif %}</p>
-    {{ p.actions(c, "/?view=" ~ view ~ ("&page=" ~ page if page > 1 else "") ~ ("&q=" ~ (query | urlencode) if query else "")) }}
+    {{ p.actions(c, "/?view=" ~ view ~ ("&page=" ~ page if page > 1 else "") ~ ("&show=" ~ show if show else "") ~ ("&q=" ~ (query | urlencode) if query else "")) }}
+    </div>
   </li>
   {% endfor %}
 </ol>
-{% elif view == "today" and has_profile and has_search %}
+{% elif view == "today" and not starting %}
 <p>Nothing reviewed is left for today{% if active %} with these filters{% endif %}. Choose Find new jobs, or see what is <a href="/?view=waiting">waiting</a>.</p>
-{% elif view == "waiting" %}<p>Everything has been read.</p>
-{% elif view == "saved" %}<p>Jobs you save appear here.</p>
-{% elif view == "applied" %}<p>Jobs you mark as applied appear here, with a reminder to follow up.</p>
-{% elif view == "all" %}<p>No jobs match.</p>
+{% elif view != "today" %}<div class="empty">{{ i.icon(view) }}<p>{{ {
+  "waiting": "Everything has been read." if stored else "New jobs wait here until they are read.",
+  "saved": "Jobs you save appear here.",
+  "resumes": "Resumes made for a job appear here. Choose Make my resume on any job.",
+  "applied": "Jobs you mark as applied appear here, with a reminder to follow up.",
+  "all": "No jobs match." if stored else "No jobs yet. Choose Find new jobs.",
+}[view] }}</p></div>
 {% endif %}
 
 {% if pages > 1 %}
 <nav class="pager" aria-label="Pages">
-  {% if page > 1 %}<a href="/?view={{ view }}&q={{ query | urlencode }}&page={{ page - 1 }}">Previous</a>{% endif %}
+  {% if page > 1 %}<a href="/?view={{ view }}{% if show %}&show={{ show }}{% endif %}&q={{ query | urlencode }}&page={{ page - 1 }}">Previous</a>{% endif %}
   <span>Page {{ page }} of {{ pages }}</span>
-  {% if page < pages %}<a href="/?view={{ view }}&q={{ query | urlencode }}&page={{ page + 1 }}">Next</a>{% endif %}
+  {% if page < pages %}<a href="/?view={{ view }}{% if show %}&show={{ show }}{% endif %}&q={{ query | urlencode }}&page={{ page + 1 }}">Next</a>{% endif %}
 </nav>
 {% endif %}
 {% if view == "today" and quality.decided %}<p class="muted">So far you kept {{ quality.kept }} of the {{ quality.decided }} top-10 jobs you decided on.</p>{% endif %}

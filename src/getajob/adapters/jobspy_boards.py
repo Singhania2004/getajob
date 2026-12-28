@@ -58,19 +58,21 @@ class JobSpyAdapter:
         tasks: dict[str, Task] = {}
         notes: dict[str, None] = {}
         for search in searches:
-            for location, remote in self._places(search):
-                country = country_of(location)
-                for site in self.config.sites:
+            places = [(x, remote, country_of(x)) for x, remote in self._places(search)]
+            for site in self.config.sites:
+                covered = []
+                for location, remote, country in places:
                     if site in _NEEDS_COUNTRY and country is None:
                         where = (
                             f"{location!r} names no known country" if location else "no location"
                         )
                         notes[f"{site} skipped for {search.id!r}: {where}."] = None
-                        continue
-                    if country not in _COVERAGE.get(site, {country}):
-                        continue
-                    flag = remote and site not in _IGNORES_REMOTE
-                    for role in search.roles:
+                    elif country in _COVERAGE.get(site, {country}):
+                        covered.append((location, remote and site not in _IGNORES_REMOTE, country))
+                # One run makes only a few of these queries, so alternate between the places.
+                for shift in range(len(covered)):
+                    for n, role in enumerate(search.roles):
+                        location, flag, country = covered[(n + shift) % len(covered)]
                         parts = (site, role, location or "", "remote" if flag else "")
                         key = "|".join(parts).casefold()
                         params = {"term": role, "location": location, "country": country}
@@ -85,6 +87,9 @@ class JobSpyAdapter:
         places: list[tuple[str | None, bool]] = []
         if modes != ["remote"]:
             places += [(x, False) for x in locations]
+        elif search.work_modes.strength != "must":
+            # "Leeds or remote": the city counts too. A whole country adds nothing to remote.
+            places += [(x, False) for x in locations if x and ("," in x or not country_of(x))]
         if "remote" in modes:
             # A remote job is rarely listed under the user's own city: search the whole country.
             countries = [x.split(",")[-1].strip() if country_of(x) else x for x in locations if x]

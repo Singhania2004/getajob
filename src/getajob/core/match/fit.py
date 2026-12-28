@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date
+from functools import lru_cache
 from typing import Any
 
 from getajob.core.jobs.models import Job
@@ -59,11 +60,37 @@ def wishes(fit: Fit) -> tuple[str, str]:
     return "strong", "Nothing about the place, pay or job type goes against what you asked for."
 
 
+# Words for a level, not for a kind of work: sharing only these is no match.
+_LEVEL_WORDS = frozenset(
+    [
+        "intern",
+        "interns",
+        "internship",
+        "trainee",
+        "apprentice",
+        "apprenticeship",
+        "graduate",
+        "fresher",
+        "entry",
+        "level",
+        "junior",
+        "jr",
+        "mid",
+        "senior",
+        "sr",
+    ]
+)
+
+
 def title_match(title: str, roles: list[str]) -> float:
     """Best share of a role's words found in the title (0 to 1)."""
-    words = set(tokens(title))
-    shares = [len(words & set(t)) / len(set(t)) for r in roles if (t := tokens(r))]
-    return max(shares, default=0.0)
+    words, best = set(tokens(title)), 0.0
+    for role in roles:
+        wanted = set(tokens(role))
+        shared = words & wanted
+        if shared - _LEVEL_WORDS or (shared and wanted <= _LEVEL_WORDS):
+            best = max(best, len(shared) / len(wanted))
+    return best
 
 
 def plausible(
@@ -85,6 +112,11 @@ def profile_skills(profile: Profile | None) -> list[str]:
 
 
 def matched_skills(names: list[str], text: str) -> list[str]:
+    return list(_matched(tuple(names), text))
+
+
+@lru_cache(maxsize=4096)  # every page load asks this about every stored job
+def _matched(names: tuple[str, ...], text: str) -> tuple[str, ...]:
     found, folded = [], text.casefold()
     for name in names:
         if name.casefold() not in folded:
@@ -93,7 +125,7 @@ def matched_skills(names: list[str], text: str) -> list[str]:
         flags = 0 if len(name) <= 2 else re.I
         if re.search(rf"(?<![\w+#-]){re.escape(name)}(?![\w+#-])", text, flags):
             found.append(name)
-    return found
+    return tuple(found)
 
 
 def yearly_pay(job: Job) -> tuple[float, str] | None:

@@ -1,26 +1,37 @@
+{% import "icons.html" as i %}
 <!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}getajob{% endblock %}</title>
-<link rel="icon" href="data:,">
-<link rel="stylesheet" href="/static/style.css">
-<script src="/static/page.js" defer></script>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css?v={{ version }}">
+<script src="/static/page.js?v={{ version }}" defer></script>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header>
-  <a class="brand" href="/">getajob</a>
+  <a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9"/><path d="M9 16.500 14 21.500 23.500 10.500"/></svg>getajob</a>
   <nav aria-label="Lists">
     {% for key, label in views.items() %}
-    <a href="/?view={{ key }}" {% if key == view %}aria-current="page"{% endif %}>{{ label }}{% if key == "applied" and due %} <span class="count">{{ due }} due</span>{% endif %}</a>
+    <a href="/?view={{ key }}" {% if key == view %}aria-current="page"{% endif %}>{{ i.icon(key) }}{{ label }}{% if key == "applied" and due %} <span class="count">{{ due }} due</span>{% endif %}</a>
     {% endfor %}
   </nav>
-  <form method="post" action="/search"><button class="quiet" {% if searching %}disabled{% endif %}>Find new jobs</button></form>
+  <nav aria-label="You">
+    <a href="/profile" {% if view == "profile" %}aria-current="page"{% endif %}>{{ i.icon("profile") }}Profile</a>
+    <a href="/searches" {% if view == "searches" %}aria-current="page"{% endif %}>{{ i.icon("searches") }}What I want</a>
+  </nav>
+  <form method="post" action="/search"><button class="find" {% if searching %}disabled{% endif %}>{{ i.icon("find") }}{{ "Searching" if searching else "Find new jobs" }}</button></form>
 </header>
-<main>
+<main id="main">
   {% if message %}<p class="message" role="status" {% if searching %}data-searching{% endif %}>{{ message }}</p>{% endif %}
   {% block body %}{% endblock %}
 </main>
+{% if ai_state.message %}<div class="dock {{ 'failed' if ai_state.failed }}" role="status" {% if ai_state.running %}data-ai{% endif %}>
+  <i class="orb" aria-hidden="true"></i><span>{{ ai_state.message }}</span>
+  {% if ai_state.running %}<form method="post" action="/ai/stop"><input type="hidden" name="next" value="{{ here }}"><button class="quiet">Stop</button></form>
+  {% elif not ai_state.failed and ai_state.link != here %}<a href="{{ ai_state.link }}">Show it</a>{% endif %}
+</div>{% endif %}
 </body>
 </html>

@@ -8,7 +8,7 @@ import yaml
 from pydantic import ValidationError
 
 from getajob.config import Settings
-from getajob.core.files import format_errors, write_yaml
+from getajob.core.files import format_errors, read_yaml, write_yaml
 from getajob.core.profile.ids import slugify
 from getajob.core.search.questions import review
 from getajob.core.search.schema import JobSearch
@@ -32,7 +32,7 @@ def load_searches(settings: Settings) -> list[JobSearch]:
     if not path.is_file():
         return []
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or []
+        data = read_yaml(path) or []
         if not isinstance(data, list):
             raise SearchError(f"{path} must contain a list of searches.")
         searches = [JobSearch.model_validate(entry) for entry in data]

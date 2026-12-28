@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}What I want · getajob{% endblock %}
+{% block body %}
+<h1>What I want</h1>
+{% if not has_profile %}<p class="hint">It works better with a profile. <a href="/profile">Build my profile</a> first, if you can.</p>{% endif %}
+
+{% for x in searches %}
+{% set s = x.search %}
+<section class="job">
+  <div class="top">{% if not s.active %}<span class="tag skip">Paused</span>{% endif %}</div>
+  <h2>{{ s.name }}</h2>
+  <p class="wish"><q>{{ s.request }}</q></p>
+  <div class="chips"><div>{% for r in s.roles %}<span>{{ r }}</span>{% endfor %}</div></div>
+  <dl class="wishes">
+    {% for label, text in x.wishes %}<dt>{{ label }}</dt><dd>{{ text }}</dd>{% endfor %}
+    {% if s.exclude_companies or s.exclude_keywords %}<dt>Never</dt><dd>{{ (s.exclude_companies + s.exclude_keywords) | join(", ") }}</dd>{% endif %}
+  </dl>
+  {% if x.review.ask_now %}<div class="hint"><b>Still open:</b><ul>{% for q in x.review.ask_now %}<li>{{ q.question }}</li>{% endfor %}</ul></div>{% endif %}
+  <form method="post" action="/searches" class="stack"><input type="hidden" name="id" value="{{ s.id }}">
+    <label>{{ "Answer in your own words" if x.review.ask_now else "Change it in your own words" }}
+      <textarea name="text" rows="2" maxlength="4000" placeholder="{{ 'You can also add: ' ~ (x.review.optional[:3] | join(', ')) if x.review.optional else '' }}" required></textarea></label>
+    <div class="actions"><button class="primary" {% if ai_state.running %}disabled{% endif %}>{{ "Answer" if x.review.ask_now else "Change" }}</button></div>
+  </form>
+  <form method="post" action="/searches/{{ s.id }}" class="actions">
+    {% if x.review.ask_now %}<button name="action" value="open">I don't mind, search anyway</button>{% endif %}
+    <button name="action" value="pause">{{ "Pause" if s.active else "Resume" }}</button>
+  </form>
+  <details><summary>Edit or delete</summary>
+    <form method="post" action="/searches/{{ s.id }}" class="stack">
+      <label>Name <input name="name" value="{{ s.name }}"></label>
+      <label>Job titles <span class="muted">(one per line)</span><textarea name="roles" rows="{{ [s.roles | length, 10] | min }}">{{ s.roles | join("\n") }}</textarea></label>
+      <label>Companies to avoid <span class="muted">(one per line)</span><textarea name="exclude_companies" rows="2">{{ s.exclude_companies | join("\n") }}</textarea></label>
+      <label>Dealbreakers <span class="muted">(one per line)</span><textarea name="exclude_keywords" rows="2">{{ s.exclude_keywords | join("\n") }}</textarea></label>
+      <p class="muted">Changing job titles means jobs have to be read again.</p>
+      <div class="actions"><button name="action" value="edit">Save</button><button name="action" value="delete" class="quiet">Delete this search</button></div>
+    </form></details>
+</section>
+{% endfor %}
+
+<section class="job">
+  <h2>{{ "Look for something else as well" if searches else "Describe the job you want" }}</h2>
+  <form method="post" action="/searches" class="stack">
+    <label>In your own words: the work, where, what level, and what would make you say no
+      <textarea name="text" rows="5" maxlength="4000" required></textarea></label>
+    <div class="actions"><button class="primary" {% if ai_state.running %}disabled{% endif %}>Save</button></div>
+  </form>
+</section>
+{% if searches %}<form method="post" action="/search"><p>Ready? <button {% if searching %}disabled{% endif %}>Find new jobs</button></p></form>{% endif %}
+{% endblock %}

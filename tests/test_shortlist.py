@@ -214,7 +214,7 @@ def test_only_a_change_of_aim_needs_new_reading(ready):
     approve(ready, job_id)
     search = shortlist.load_searches(ready)[0]
     rules = {
-        "locations": {"values": ["York, UK"]},
+        "locations": {"values": ["London, UK"]},
         "exclude_keywords": ["night"],
         "salary": {"minimum": 30000, "currency": "GBP", "period": "year", "strength": "must"},
     }

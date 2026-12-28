@@ -27,6 +27,10 @@ sites = ["linkedin", "indeed", "glassdoor", "naukri", "zip_recruiter", "seek", "
 proxies = []
 # ca_cert = "path/to/proxy-ca.pem"
 
+[ai]                   # used by the web page; names as Claude Code knows them
+quick_model = "haiku"  # reads every new job briefly
+full_model = "sonnet"  # profile, full reviews, applications
+
 [shortlist]
 size = 20            # jobs shown under Today
 full_reviews = 15    # the best jobs after the quick read; more costs more Claude usage

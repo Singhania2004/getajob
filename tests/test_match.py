@@ -3,7 +3,7 @@ from datetime import date, timedelta
 import pytest
 
 from getajob.core.jobs.models import Job
-from getajob.core.match.fit import evaluate, matched_skills, plausible
+from getajob.core.match.fit import evaluate, matched_skills, plausible, title_match
 from getajob.core.match.level import level_fit, title_level, years_wanted
 from getajob.core.match.mode import maybe_remote, work_mode
 from getajob.core.match.places import covered_by, display_place, location_fit
@@ -166,6 +166,13 @@ def test_plausible_keeps_doubtful_jobs():
     assert not plausible("Legal Counsel", ["Leeds, UK"], None, [s])
 
 
+def test_sharing_only_a_level_word_is_no_match():
+    assert title_match("Digital Marketing Intern", ["Data Intern", "Junior Nurse"]) == 0
+    assert title_match("Data Science Intern", ["Data Intern"]) == 1
+    assert title_match("Graduate Trainee", ["Graduate Trainee"]) == 1
+    assert title_match("Personal Assistant", ["Executive Assistant"]) == 0.5
+
+
 def test_an_odd_title_does_not_rule_a_job_out():
     assert evaluate(job(title="Insights Associate"), search(), []).eligible
 
@@ -188,3 +195,14 @@ def test_work_mode_from_the_advert(text, mode, maybe):
     assert work_mode(advert) == mode
     assert bool(maybe_remote(advert)) == maybe
     assert work_mode(job(description=text, work_mode="onsite")) == "onsite"
+
+
+def test_a_nearby_town_counts_unless_the_user_was_firm():
+    def fit(town, strength):
+        wish = {"name": "x", "request": "x", "roles": ["Teacher"]}
+        wish["locations"] = {"values": ["Leeds, UK"], "strength": strength}
+        return location_fit([town], None, JobSearch.model_validate(wish)).status
+
+    assert fit("Bradford, ENG, UK", "prefer") == "match"
+    assert fit("Bradford, ENG, UK", "must") == "elsewhere"
+    assert fit("London, UK", "prefer") == "elsewhere"

@@ -18,6 +18,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+import tomlkit
 from pydantic import BaseModel, ConfigDict, Field
 
 CONFIG_ENV = "GETAJOB_CONFIG"
@@ -71,6 +72,15 @@ class Shortlist(BaseModel):
     full_reviews: int = Field(default=15, ge=1, le=50)
 
 
+class AI(BaseModel):
+    """Which models the web page uses, by the names Claude Code knows them by."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    quick_model: str = "haiku"
+    full_model: str = "sonnet"
+
+
 class Settings(BaseModel):
     data_dir: Path = Field(default=Path("data"))
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
@@ -84,6 +94,7 @@ class Settings(BaseModel):
     discovery: Discovery = Field(default_factory=Discovery)
     jobspy: JobSpy = Field(default_factory=JobSpy)
     shortlist: Shortlist = Field(default_factory=Shortlist)
+    ai: AI = Field(default_factory=AI)
 
     # Set by the loader, not by users.
     config_path: Path | None = None
@@ -144,7 +155,7 @@ def load_settings(config_path: Path | str | None = None) -> Settings:
     if env_data := os.environ.get(DATA_DIR_ENV):
         general["data_dir"] = env_data
 
-    sections = {k: raw[k] for k in ("discovery", "jobspy", "shortlist") if k in raw}
+    sections = {k: raw[k] for k in ("discovery", "jobspy", "shortlist", "ai") if k in raw}
     try:
         settings = Settings(**general, **raw.get("profile", {}), **sections, config_path=path)
     except ValueError as exc:
@@ -156,6 +167,22 @@ def load_settings(config_path: Path | str | None = None) -> Settings:
     companies = settings.discovery.companies_file
     settings.discovery.companies_file = (base_dir / companies).resolve()
     return settings
+
+
+def save_links(settings: Settings, github: str | None, portfolio: str | None) -> None:
+    """Write the user's links into their config file, leaving the rest of it as it is."""
+    path = settings.config_path or Path.cwd() / "config.toml"
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    document = tomlkit.parse(text)
+    section = document.setdefault("profile", tomlkit.table())
+    for name, value in (("github_username", github), ("portfolio_url", portfolio)):
+        if value:
+            section[name] = value
+        else:
+            section.pop(name, None)
+        setattr(settings, name, value)
+    path.write_text(tomlkit.dumps(document), encoding="utf-8", newline="\n")
+    settings.config_path = path
 
 
 @lru_cache(maxsize=1)

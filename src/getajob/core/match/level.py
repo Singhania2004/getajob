@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Literal
 
 from getajob.core.search.schema import JobSearch
@@ -53,6 +54,7 @@ class Demand:
     quote: str
 
 
+@lru_cache(maxsize=4096)
 def years_wanted(experience: str | None, title: str, description: str | None) -> Demand | None:
     """The board's own field, else the title, else the strictest requirement in the text."""
     for text in (experience or "", title):

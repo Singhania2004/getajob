@@ -34,17 +34,22 @@ _COUNTRY_PREFIX = re.compile(r"\b([A-Z]{2})-\s?(?=[A-Z])")  # "US-NYC" -> "US, N
 
 def _fold(text: str) -> str:
     """Without accents. Other scripts are kept: dropping them would leave stray letters."""
+    if text.isascii():
+        return " ".join(text.casefold().split())
     plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
     return " ".join(plain.casefold().split())
+
+
+@lru_cache(maxsize=1)
+def _every_city() -> dict[str, dict]:
+    return geonamescache.GeonamesCache(min_city_population=15000).get_cities()
 
 
 @lru_cache(maxsize=1)
 def _cities() -> dict[str, list[tuple[int, str, str]]]:
     """Folded name -> [(population, city id, country)], largest first."""
     index: dict[str, list[tuple[int, str, str]]] = {}
-    for city_id, city in (
-        geonamescache.GeonamesCache(min_city_population=15000).get_cities().items()
-    ):
+    for city_id, city in _every_city().items():
         entry = (city["population"], city_id, city["countrycode"])
         for name in {_fold(n) for n in [city["name"], *city["alternatenames"]]}:
             if len(name) > 2:  # "N/A" and "na" are not places
@@ -173,7 +178,7 @@ NEARBY_KM = 50
 @lru_cache(maxsize=256)
 def _around(place: str) -> frozenset[str]:
     """Ids of the cities within commuting distance of the cities named."""
-    every = geonamescache.GeonamesCache(min_city_population=15000).get_cities()
+    every = _every_city()
     found = set()
     for city_id in parse_place(place).cities:
         lat, lon = every[city_id]["latitude"], every[city_id]["longitude"]
@@ -209,5 +214,9 @@ def location_fit(locations: list[str], work_mode: str | None, search: JobSearch)
     for rank, place in enumerate(wanted):
         if any(_covers(place, job) for job in jobs):
             return LocationFit("match", rank)
+    if search.locations.strength != "must":  # someone firm means that place and no other
+        for rank, place in enumerate(wanted):
+            if near(place, locations):
+                return LocationFit("match", rank)
     recognised = jobs and all(j.countries for j in jobs)
     return LocationFit("elsewhere" if recognised else "unknown")

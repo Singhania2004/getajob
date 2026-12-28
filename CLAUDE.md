@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-`getajob` is a personal, local-first AI job-search agent: a deterministic Python core (`core/`, `adapters/`), an MCP server through which Claude does the reasoning, a Typer CLI, and a local web page. See `README.md` for behaviour, layout and roadmap. Work **one phase at a time** and stop for review between phases.
+`getajob` is a personal, local-first AI job-search agent: a deterministic Python core (`core/`, `adapters/`), a local web page that is the main interface and calls an AI in the background (`ai/`), an optional MCP server for chat, and a Typer CLI. See `README.md` for behaviour, layout and roadmap. Work **one phase at a time** and stop for review between phases.
 
 ## Commands (always through uv)
 ```powershell
@@ -25,7 +25,8 @@ uv run getajob prune       # preview unrelated jobs; --apply backs up, then remo
 - **Store only what a source says.** Unknown stays null. Merge duplicates only when sure: a duplicate is better than a hidden job.
 
 ## Architecture rules
-- **Core makes no LLM calls** and does not use MCP sampling. Tools return context to Claude and accept results back through validating tools (`save_profile`, `save_reviews`, `save_draft`).
+- **Core makes no LLM calls.** Only `ai/` does, only when the user presses a button, and it saves through the same validating functions as the MCP tools. How to do each job well lives once, in `ai/guidance.py`.
+- **The background AI gets no tools, files or web.** It runs the user's own unmodified Claude Code; never handle or store their Claude login.
 - **No fabrication, enforced in code.** Claude's output must cite profile item IDs or quote the source, and code computes scores and verdicts. Test every validator with deliberately fabricated input.
 - **Application files** are written by `core/apply/render.py` (Typst and python-docx) from one list of blocks and read back by `problems()`. Keep one column, no tables. Wording borrowed from an advert is printed only once the user ticks it.
 - **Three passes, to save the user's Claude allowance:** rules on every job, the `job-reader` agent (cheap model, short extracts) on the rest, full review of the top `full_reviews`. Keep tool output and prompts short.
@@ -42,4 +43,4 @@ uv run getajob prune       # preview unrelated jobs; --apply backs up, then remo
 - **Tests never touch the real `config.toml`, `data/` or network.** Use the `settings` fixture, recorded responses and a fictional candidate.
 - **Schema changes** go through Alembic (`migrations/versions/`, `render_as_batch` for SQLite). Keep SQL portable to Postgres.
 - **Style:** type hints, Pydantic v2 at boundaries, SQLAlchemy 2.0 typed ORM.
-- **Privacy:** `config.toml`, `companies.toml`, `.env`, `data/` and `resume/` stay local and gitignored. Send no personal data to third parties beyond the job sources.
+- **Privacy:** `config.toml`, `companies.toml`, `.env`, `data/` and `resume/` stay local and gitignored. Send personal data only to the AI service the user chose; job sources get search terms only.

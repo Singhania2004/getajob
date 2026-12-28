@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from getajob.config import Settings
 from getajob.core import shortlist
 from getajob.core.apply import render
-from getajob.core.apply.draft import Draft, borrowed_lines, check_draft
+from getajob.core.apply.draft import Draft, borrowed_lines, check_draft, lacked
 from getajob.core.jobs.models import DraftRow, Job, Review, utcnow
 from getajob.core.match.review import JobReview, plain_text
 from getajob.core.profile.ingest import IngestError, find_resume, load_sources
@@ -117,6 +117,8 @@ def _needs(draft: Draft, profile: Profile, dropped: set[str]) -> list[dict[str, 
     for n in draft.needs:
         on_page = [i for i in n.profile_ids if i in printed]
         state = "shown" if on_page else "left out" if n.profile_ids else "missing"
+        if state == "missing" and lacked(n.need, profile):
+            state = "lacking"
         where = [names[i] for i in on_page or n.profile_ids]
         out.append({"need": n.need, "state": state, "where": where, "question": n.question})
     return out

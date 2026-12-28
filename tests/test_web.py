@@ -35,10 +35,30 @@ def test_today_shows_reasons_and_the_link(client, ready):  # noqa: F811
 
 def test_waiting_explains_the_quick_read(client, ready):  # noqa: F811
     [job_id] = store(ready, raw("1"))
-    assert "Hospital 1" not in client.get("/").text and "1 not read yet" in client.get("/").text
+    assert (
+        "Hospital 1" not in client.get("/").text and "Jobs not read yet: 1" in client.get("/").text
+    )
     shortlist.save_quick_reads(ready, [read(job_id, 4)])
     page = client.get("/?view=waiting").text
     assert "fit 4 of 5: Ward nursing." in page and "Promising" in page
+
+
+def test_every_job_is_in_one_group_with_its_reason(client, ready):  # noqa: F811
+    good, weak, _ = store(ready, raw("1"), raw("2"), raw("3"))
+    shortlist.save_reviews(ready, [review(good)])
+    shortlist.save_quick_reads(ready, [read(weak, 1)])
+    page = client.get("/?view=all").text
+    for label, n in (("All", 3), ("Worth a look", 1), ("Weak match", 1), ("Not read yet", 1)):
+        assert f"{label} <b>{n}</b>" in page
+    shown = client.get("/?view=all&show=weak").text
+    assert "Hospital 2" in shown and "Hospital 1" not in shown and "Ward nursing." in shown
+    assert "Make my resume" in shown
+
+
+def test_the_browser_never_keeps_an_old_script(client):
+    page = client.get("/")
+    assert "/static/page.js?v=" in page.text
+    assert client.get("/static/page.js").headers["cache-control"] == "no-cache"
 
 
 def test_decisions_move_jobs_between_lists(client, ready):  # noqa: F811

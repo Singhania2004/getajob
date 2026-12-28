@@ -1,30 +1,36 @@
 {% extends "base.html" %}
 {% import "parts.html" as p with context %}
+{% import "icons.html" as i %}
 {% block title %}{{ c.title }} · getajob{% endblock %}
 {% block body %}
-<article class="job full">
-  <div class="top">{{ p.verdict(c) }}</div>
-  <h1>{{ c.title }}</h1>
-  <p class="company">{{ c.company }}</p>
-  {{ p.facts(c) }}
-  {{ p.actions(c, "/job/" ~ c.id) }}
-  <form method="post" action="/job/{{ c.id }}/check" class="check"><input type="hidden" name="next" value="/job/{{ c.id }}"><span class="muted">{{ c.freshness }}</span> {% if c.is_open %}<button class="quiet">Check if it is still open</button>{% endif %}</form>
-
-  {% if drafted %}<p><a href="/job/{{ c.id }}/application">See your application: resume, letter and interview questions</a></p>
-  {% elif description and c.is_open %}<p class="muted">Want to apply? Tell Claude: “Prepare my application for job {{ c.id }}.”</p>{% endif %}
+<article class="detail">
+<div class="job hero">
+  {{ p.ring(c) }}
+  <div class="body">
+    <div class="top">{{ p.verdict(c) }}</div>
+    <h1>{{ c.title }}</h1>
+    <p class="company">{{ c.company }}</p>
+    {{ p.facts(c) }}
+    {{ p.meters(c) }}
+    {{ p.actions(c, "/job/" ~ c.id, false) }}
+    <form method="post" action="/job/{{ c.id }}/check" class="check"><input type="hidden" name="next" value="/job/{{ c.id }}"><span class="muted">{{ c.freshness }}</span> {% if c.is_open %}<button class="quiet">Check if it is still open</button>{% endif %}</form>
+  </div>
+</div>
+  {% if c.id in drafted %}<a class="callout" href="/job/{{ c.id }}/application">{{ i.icon("file") }}<p><b>See your application</b> Resume, letter and interview questions are ready.</p><span class="primary">Open it</span></a>
+  {% elif description and c.is_open %}<form method="post" action="/job/{{ c.id }}/prepare" class="callout">{{ i.icon("spark") }}<p><b>Want to apply?</b> Get a resume and cover letter made for this job. Nothing is sent.</p><button class="make" {% if ai_state.running %}disabled{% endif %}>Make my resume</button></form>{% endif %}
   {{ p.quick(c) }}
   {% if c.review %}
   <h2>Why</h2>
   <p>{{ c.review.summary }}</p>
-  <dl>
+  <dl class="why">
     {% for name, r in c.review.ratings().items() %}
-    <dt>{{ {"role": "Kind of work", "skills": "Skills", "experience": "Experience"}[name] }}: {{ {"unknown": "not stated"}.get(r.rating, r.rating) }}</dt>
-    <dd>{{ r.reason }}{% if r.job_quote %}<blockquote>{{ r.job_quote }}</blockquote>{% endif %}</dd>
+    <div class="{{ r.rating }}"><dt>{{ {"role": "Kind of work", "skills": "Skills", "experience": "Experience"}[name] }}: {{ {"unknown": "not stated"}.get(r.rating, r.rating) }}</dt>
+    <dd>{{ r.reason }}{% if r.job_quote %}<blockquote>{{ r.job_quote }}</blockquote>{% endif %}</dd></div>
     {% endfor %}
-    <dt>Your wishes: {{ {"unknown": "not settled"}.get(c.wishes[0], c.wishes[0]) }}</dt><dd>{{ c.wishes[1] }}</dd>
+    <div class="{{ c.wishes[0] }}"><dt>Your wishes: {{ {"unknown": "not settled"}.get(c.wishes[0], c.wishes[0]) }}</dt><dd>{{ c.wishes[1] }}</dd></div>
   </dl>
   {% if c.review.concerns %}<h2>Be careful</h2><ul>{% for x in c.review.concerns %}<li>{{ x.text }}<blockquote>{{ x.quote }}</blockquote></li>{% endfor %}</ul>{% endif %}
-  {% if c.review.gaps %}<h2>What you may be missing</h2><ul>{% for g in c.review.gaps %}<li>{{ g }}</li>{% endfor %}</ul>{% endif %}
+  {% if c.review.gaps %}<h2>What you may be missing</h2><ul class="gaps">{% for g in c.review.gaps %}<li>{{ g }}</li>{% endfor %}</ul>{% endif %}
   <p class="muted">Score {{ (c.result.score * 100) | round | int }} of 100 from the four ratings above (strong 1, partial ½, weak 0; weights 30, 35, 20, 15; "not stated" left out). Confidence: {{ c.result.confidence }}.</p>
   {% endif %}
   {% if c.skills %}<p>Mentions your skills: {{ c.skills | join(", ") }}.</p>{% endif %}

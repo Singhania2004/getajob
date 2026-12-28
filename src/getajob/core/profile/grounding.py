@@ -11,6 +11,7 @@ What is not: whether prose built only from ordinary words means the same as its 
 
 from __future__ import annotations
 
+import calendar
 import html
 import re
 import unicodedata
@@ -24,6 +25,7 @@ _PUNCT = str.maketrans(
 )
 _INVISIBLE = re.compile("[\u200b-\u200f\u2060\ufeff\u00ad]")
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_MONTHS = set(calendar.month_name[1:])
 _WORD = re.compile(r"(?<!\w)\w[\w.+#-]*")  # may start with a digit: "3D"
 
 
@@ -47,6 +49,14 @@ def _numbers(text: str) -> set[str]:
     return {n.replace(",", "") for n in _NUMBER.findall(text)}
 
 
+def _same_month(word: str, normalized_support: str) -> bool:
+    """'September' is supported by 'Sep 2024'."""
+    if word not in _MONTHS:
+        return False
+    short = word[:3].casefold()
+    return any(contains_term(m, normalized_support) for m in (short, f"{short}t"))
+
+
 def unsupported_tokens(text: str, normalized_support: str) -> list[str]:
     """Numbers and proper nouns in ``text`` that the supporting text does not contain."""
     text = _clean(text)
@@ -59,7 +69,7 @@ def unsupported_tokens(text: str, normalized_support: str) -> list[str]:
         sentence_start = not before or before[-1] in ".!?:;"
         if sentence_start and word[1:] == word[1:].lower():
             continue  # ordinary capitalised first word
-        if contains_term(word, normalized_support):
+        if contains_term(word, normalized_support) or _same_month(word, normalized_support):
             continue
         for part in word.split("-"):  # "ResNet-based" is supported by "ResNet"
             is_name = part != part.lower()

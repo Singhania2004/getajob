@@ -1,13 +1,13 @@
 # getajob
 
-A personal, local-first AI job-search agent. It has four parts:
+A personal, local-first AI job-search agent, used from a private web page on your own computer.
 
-- **Deterministic Python core.** Profile, job sources, matching and application tracking. It makes no LLM calls.
-- **MCP server.** Exposes the core as tools, so that **Claude (Desktop or Code) acts as the reasoning layer**. Claude's subscription covers the cost, so there is no API billing.
-- **Web page.** Where you look through jobs and decide. It runs only on your computer.
-- **CLI.** Commands for unattended, scheduled work.
+- **Web page.** Where you do everything: profile, job wishes, search, review, applications.
+- **AI.** The page runs your own installed Claude Code in the background, only when you press a button. It uses your Claude plan's normal limits, so there is no separate bill.
+- **Deterministic Python core.** Profile, job sources, matching, tracking, and the checks that reject anything the AI makes up. It makes no AI calls.
+- **MCP server and CLI.** Optional: the same work from a chat in Claude Code, or from the terminal.
 
-> Status: profile, job search, shortlist, tracking and **help with applying** work. Running by itself every day is next.
+> Status: everything up to applying works from the web page. Other AI services (Groq, Gemini, local models) are next.
 > See the roadmap below.
 
 ## Start from scratch
@@ -22,21 +22,18 @@ cd getajob
 uv sync
 copy config.example.toml config.toml
 copy companies.example.toml companies.toml
-uv run getajob init
 ```
 
-**2. Add your details.** Put your resume (PDF or DOCX) in a folder named `resume`. In `config.toml`, set `github_username` and `portfolio_url` if you have them.
+In `config.toml`, delete the example `github_username` and `portfolio_url` lines; you can enter yours on the page.
 
-**3. Open Claude Code** in the folder by typing `claude`, approve the `getajob` server, then say, one at a time:
+**2. Sign in to Claude Code** once: type `claude` and follow the steps.
 
-1. *"Build my profile."* Check the result in `data/profile.yaml`.
-2. *"I'm looking for ..."* and describe the job in your own words.
-3. *"Find new jobs."*
-4. *"Review my new jobs."*
+**3. Open the page:** `uv run getajob open`. Then, on the page:
 
-**4. See the results:** `uv run getajob open`
-
-**5. Apply:** tell Claude *"prepare my application for job 12"*, using the number in the job page's address. Claude gives you the folder with your resume and cover letter. Look them over, then apply on the employer's site.
+1. **Profile:** add your resume, and GitHub or portfolio if you have them. Choose *Build my profile*, then correct anything that is wrong.
+2. **What I want:** describe the job in your own words and answer what is still open.
+3. **Find new jobs**, then **Review new jobs**.
+4. Open a job you like and choose **Make my resume**. Check the files, then apply on the employer's site.
 
 ## Everyday use
 
@@ -48,14 +45,16 @@ This opens a private page on your computer with the jobs worth your time, why ea
 
 1. Choose **Find new jobs** (at most once an hour; it takes about three minutes). New jobs join the old ones, labelled **New**.
 2. Optional: `uv run getajob descriptions` fetches a few missing job descriptions, the places you want most first. Once or twice a day is enough.
-3. Tell Claude *"review my new jobs"*. A cheap helper reads them all, then Claude reviews the best in full.
+3. Choose **Review new jobs**. A cheap model reads them all, then a stronger one reviews the best in full. You can stop it at any time; what is finished is kept.
 4. On **Today**: open the application, save it, or say *Not for me* and why, which improves the order.
-5. Tell Claude *"prepare my application for job 12"*, then check the files it makes.
+5. Open a job and choose **Make my resume**, then check the files it makes.
 6. **Applied** reminds you to follow up after a week.
 
 Nothing is ever submitted for you.
 
-**What leaves your computer.** Your files and database stay local. When you ask Claude to build your profile or review jobs, it reads your profile (without your contact details when reviewing) and the adverts. Job sites receive only the search terms and page requests.
+**What leaves your computer.** Your files and database stay local. When you press a button that needs the AI, it is sent your resume text (to build the profile) or your profile without email, phone and links (for everything else), plus the adverts. It has no access to your files, terminal or the web. Job sites receive only the search terms and page requests.
+
+**Starting over.** Close the page, then run `uv run getajob reset`. It moves your profile, searches, jobs and applications into a folder under `data/backups/` and leaves the app empty. To go back, close the page and move those files back into `data/`. To erase them for good, delete that folder.
 
 ## Checking the setup
 
@@ -70,7 +69,9 @@ uv run ruff check .             # lint
 > If `uv` is not on PATH, use `python -m uv ...`, or add
 > the folder that holds `uv.exe` to PATH.
 
-## Using it from Claude
+## Using it from Claude Code (optional)
+
+Everything on the page also works as a chat, on the same data. Say *"build my profile"*, *"I'm looking for ..."*, *"find new jobs"*, *"review my new jobs"* or *"prepare my application for job 12"*, or ask anything about your jobs.
 
 **Claude Code.** The project's `.mcp.json` registers the `getajob` server. Open Claude Code in this folder, approve the server, then ask: *"call the getajob health tool"*. After updating the code, reconnect it with `/mcp`.
 
@@ -145,7 +146,7 @@ uv run getajob jobs --search <search-id>     # list what is stored
 
 Every job is considered; only the depth differs.
 
-1. **Rules, in code, for every job.** They drop only clear mismatches: wrong level, wrong place, or something you ruled out firmly. An unusual title never drops a job, and missing pay or experience is labelled, not punished. Dropped jobs stay under **All jobs** with the reason.
+1. **Rules, in code, for every job.** They drop only clear mismatches: wrong level, wrong place, or something you ruled out firmly. An unusual title never drops a job, and missing pay or experience is labelled, not punished. Every job stays under **All jobs**, in groups (*Worth a look*, *Weak match*, *Ruled out* and so on) with the reason.
 2. **Quick read of everything left.** A helper on a cheaper Claude model reads a short extract of each advert, rates the fit from 1 to 5 and names any must-have you lack, with a quote. Jobs rated 3 or more, and unclear ones, move on. Missing must-haves only move a job down the order, because the cheaper model sometimes gets them wrong.
 3. **Full review of the best 15** (`shortlist.full_reviews`). Four ratings: kind of work, skills, experience, your wishes. Each needs a quote from the advert, which the server checks, or is marked *not stated*. The server, not Claude, computes *Worth applying*, *Maybe* or *Skip*, and the job page shows the formula.
 
@@ -163,11 +164,11 @@ Company pages list every job they have, so only plausible ones are stored. After
 
 ## Applying
 
-Tell Claude *"prepare my application for job 12"*. It makes a tailored resume and cover letter at once, as PDF and Word, in `data/applications/`, plus a referral message and likely interview questions. Nothing is sent.
+**Make my resume**, on any job, makes a tailored resume and cover letter at once, as PDF and Word, in `data/applications/`, plus a referral message and likely interview questions. Nothing is sent.
 
 - **Layout:** one column, no tables, clickable links, and the section order and length (one or two pages) of your own resume. If it runs over, the least relevant lines are left out and listed.
-- **Tailoring:** Claude lists what the advert asks for. The job's page (`uv run getajob open`) shows which of it is on your resume, left out, or not in your profile.
-- **Questions:** Claude asks about what is missing. A yes is saved to your profile in your words; a no is remembered and not asked again. Then ask for the application again.
+- **Tailoring:** the AI lists what the advert asks for. The page shows which of it is on your resume, left out, or not in your profile.
+- **Questions:** it asks about what is missing. A yes is saved to your profile in your words; a no is remembered and not asked again. The resume is then made again.
 - **Changes:** on the page you can see the resume, keep your own wording, edit the letter and make the files again.
 
 Code checks every draft. A reworded line may only use words from the same entry and numbers from the same line. It may borrow the advert's wording, but that is printed only after you tick it. Anything the letter says about you must cite your profile. The finished files are then read back to confirm that every line and link is there. Words can still be combined misleadingly, so read everything before you send it.
@@ -184,7 +185,7 @@ There is no "ATS score": each checker invents its own.
 | `profile.resume_dir` | `config.toml` | `resume` |
 | `profile.github_username`, `profile.portfolio_url` | `config.toml` | none |
 | `profile.primary_source` | `config.toml` | `resume` |
-| `[discovery]`, `[jobspy]` and `[shortlist]` | `config.toml` | see `config.example.toml` |
+| `[discovery]`, `[jobspy]`, `[shortlist]` and `[ai]` | `config.toml` | see `config.example.toml` |
 
 `data/` holds the SQLite database (`getajob.db`), your profile (`profile.yaml`), your searches (`searches.yaml`), the ingested text (`sources/`), logs (`logs/getajob.log`), database backups (`backups/`) and the text-similarity model (`models/`).
 
@@ -207,6 +208,7 @@ src/getajob/
   core/shortlist.py what to show today, review queue, clean-up
   core/tracker.py   decisions, applications, follow-ups
   adapters/         job sources: JobSpy boards, Greenhouse and Lever, job page details
+  ai/               asks the AI for the page's buttons; guidance shared with the MCP tools
   mcp/server.py     MCP tools
   cli/main.py       Typer CLI
   web/              the local page
@@ -222,4 +224,6 @@ tests/
 2. Discovery (JobSpy with proxies, Greenhouse, Lever) ✅
 3. Shortlist: matching, review, web page, tracking ✅ (still to measure: 8 of the top 10 worth considering)
 4. Help with applying (resume and cover letter that cite your profile, referral messages, interview prep) ✅
-5. Runs itself (daily search and digest, more company systems, an easy installer)
+5. Everything on the web page, with Claude Code in the background ✅
+6. Other AI services by API key: Groq, Gemini, Ollama, any OpenAI-compatible one
+7. Runs itself (daily search and digest, more company systems, an easy installer)

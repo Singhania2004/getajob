@@ -13,10 +13,8 @@ from getajob.core.search.schema import JobSearch
 # These change which jobs are fetched at all, so a wrong guess wastes the whole search.
 _ESSENTIAL: list[tuple[tuple[str, ...], str]] = [
     (("employment_types",), "What kind of work: internship, full-time, contract, ...?"),
-    (
-        ("locations", "work_modes"),
-        "Where can you work: which cities or countries, and remote, hybrid or on-site?",
-    ),
+    (("locations",), "Where can you work: which cities or countries?"),
+    (("work_modes",), "Remote, hybrid or on-site?"),
     (("seniority",), "What level should the jobs be aimed at?"),
 ]
 

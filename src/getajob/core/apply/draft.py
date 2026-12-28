@@ -165,6 +165,12 @@ def _numbers(text: str) -> set[str]:
     return {n.replace(",", "") for n in _NUMBER.findall(normalize(text))}
 
 
+def lacked(need: str, profile: Profile) -> bool:
+    """The user already said they do not have it, so it is not asked again."""
+    asked = normalize(need)
+    return any(normalize(x) in asked or asked in normalize(x) for x in profile.lacks)
+
+
 def _new_words(line: Line, source: Experience | Project) -> list[str]:
     allowed = {_stem(w) for w in _words(_entry_text(source))} | _NEUTRAL_STEMS
     return [w for w in _words(line.text or "") if _stem(w) not in allowed]
@@ -309,7 +315,7 @@ def check_draft(
             errors.append(f"need {n}: unknown profile ids {unknown}.")
         if missing := unsupported_tokens(need.need, posting):
             errors.append(f"need {n}: {missing} not in the advert.")
-        if not need.profile_ids and not need.question:
+        if not (need.profile_ids or need.question or lacked(need.need, profile)):
             errors.append(f"need {n}: nothing shows it, so add a question for the user.")
     for n, c in enumerate(draft.letter, 1):
         claim(c, f"letter {n}", names | missing_skills)

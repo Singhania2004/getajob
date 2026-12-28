@@ -123,3 +123,8 @@ def test_words_starting_with_a_digit():
     support = normalize("a 3D CNN decoder")
     assert unsupported_tokens("Built a 3D CNN", support) == []
     assert unsupported_tokens("Built a 4K pipeline", support) == ["4", "4K"]
+
+
+def test_a_month_may_be_written_out():
+    assert unsupported_tokens("Joined in September", "city hospital, sep 2024") == []
+    assert unsupported_tokens("Joined in March", "city hospital, sep 2024") == ["March"]

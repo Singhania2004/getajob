@@ -182,6 +182,22 @@ def prune(
     typer.echo(json.dumps(report, indent=2, ensure_ascii=False))
 
 
+@app.command()
+def reset(yes: bool = typer.Option(False, "--yes", help="Do not ask first.")) -> None:
+    """Start over: move the profile, searches, jobs and applications into a backup folder."""
+    settings = _settings()
+    if not yes:
+        typer.confirm("Empty getajob and start over? Your data is kept in a backup.", abort=True)
+    from getajob.core.reset import ResetError, start_over
+
+    try:
+        folder = start_over(settings)
+    except ResetError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(f"Done. Your old data is in {folder}" if folder else "There was nothing to reset.")
+
+
 @app.command("mcp")
 def mcp_cmd() -> None:
     """Run the MCP server over stdio (launched by Claude Desktop / Claude Code)."""

@@ -10,6 +10,12 @@ import yaml
 from pydantic import ValidationError
 
 
+def read_yaml(path: Path) -> Any:
+    """With the C parser where there is one: it is about ten times faster."""
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    return yaml.load(path.read_text(encoding="utf-8"), Loader=loader)  # a safe loader
+
+
 def write_yaml(path: Path, header: str, data: Any) -> None:
     """Write atomically, so an interrupted save never leaves a half-written file."""
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -5,6 +5,7 @@ It listens on the loopback address only and rejects requests sent by other websi
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import socket
 import threading
@@ -34,6 +35,8 @@ from starlette.responses import (
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from getajob.ai.provider import get_provider
+from getajob.ai.worker import Worker
 from getajob.config import Settings
 from getajob.core import shortlist, tracker
 from getajob.core.apply import service as applying
@@ -51,6 +54,7 @@ from getajob.core.profile.store import ProfileError
 from getajob.core.search.schema import EmploymentType
 from getajob.core.search.store import SearchError, load_searches
 from getajob.core.shortlist import Entry
+from getajob.web import work
 
 log = logging.getLogger("getajob.web")
 
@@ -61,13 +65,25 @@ VIEWS = {
     "today": "Today",
     "waiting": "Waiting",
     "saved": "Saved",
+    "resumes": "Resumes",
     "applied": "Applied",
     "all": "All jobs",
 }
+GROUPS = {  # every stored job is in exactly one, so the numbers add up
+    "worth": ("Worth a look", "Read in full and found worth considering."),
+    "unread": ("Not read yet", "Waiting for the AI, or for a description."),
+    "weak": ("Weak match", "The AI read these and found different work or another level. Its "
+             "reason is on each job. You can still make a resume for any of them."),
+    "out": ("Ruled out", "Clearly too senior or outside your places, so the AI was not used on "
+            "them. The reason is on each job."),
+    "decided": ("You decided", "Jobs you saved, applied to or passed on."),
+    "closed": ("Closed", "The advert is gone."),
+}  # fmt: skip
 COOKIE = "getajob_filters"
 _COMPANY_PAGES = {"greenhouse", "lever"}
 _CSP = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
-_CSP += "img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+_CSP += "img-src 'self' data:; font-src 'self'; form-action 'self'; "
+_CSP += "base-uri 'none'; frame-ancestors 'none'"
 
 
 def _ago(when: date | datetime | None) -> str | None:
@@ -106,6 +122,14 @@ def _freshness(job: Job) -> str:
     return f"{seen}. Could not confirm it is still open" if unsure else seen
 
 
+def _group(entry: Entry) -> str:
+    if entry.for_today:
+        return "worth"
+    stages = {"decided": "decided", "closed": "closed", "ruled out": "out", "reviewed": "weak",
+              "set aside": "weak"}  # fmt: skip
+    return stages.get(entry.stage, "unread")
+
+
 def _card(entry: Entry, rank: int | None = None) -> dict[str, Any]:
     job, app = entry.job, entry.app
     return summary(job) | {
@@ -124,6 +148,7 @@ def _card(entry: Entry, rank: int | None = None) -> dict[str, Any]:
         "links": _links(job),
         "freshness": _freshness(job),
         "is_open": entry.is_open,
+        "has_text": bool(job.description),
         "is_new": entry.is_new,
         "posted_ago": _ago(job.posted_at),
         "app": app,
@@ -198,10 +223,22 @@ class Discovery:
 def create_app(settings: Settings) -> Starlette:
     env = Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=True)
     env.globals |= {"views": VIEWS, "reasons": REASON_LABELS, "statuses": STATUS_LABELS}
+    # A browser may keep these files for days; a new address makes it fetch the new version.
+    files = [HERE / "static" / name for name in ("page.js", "style.css")]
+    env.globals["version"] = hashlib.sha256(b"".join(f.read_bytes() for f in files)).hexdigest()[:8]
     finder = Discovery(settings)
+    worker = Worker(lambda: get_provider(settings))
+    shown = {"last": ""}
 
     def render(name: str, status: int = 200, **context: Any) -> HTMLResponse:
-        page = env.get_template(name).render(searching=finder.running, **context)
+        state = worker.state()
+        if not state["running"]:  # a finished task is reported once
+            if state["message"] == shown["last"]:
+                state["message"] = ""
+            shown["last"] = worker.message
+        page = env.get_template(name).render(
+            {"here": "/", "searching": finder.running, "ai_state": state} | context
+        )
         return HTMLResponse(page, status_code=status)
 
     def home(request: Request) -> HTMLResponse:
@@ -215,6 +252,10 @@ def create_app(settings: Settings) -> Starlette:
             everything, profile = shortlist.load_entries(settings, session)
             entries = [e for e in everything if chosen_filter.allows(e)]
             quality = tracker.shortlist_quality(session)
+            drafted = applying.drafted(session)
+            groups = Counter(_group(e) for e in entries)
+            show = request.query_params.get("show", "")
+            show = show if show in GROUPS else ""
             total = 0
             if view == "today":
                 chosen = shortlist.today_list(entries, settings.shortlist.size)
@@ -234,6 +275,8 @@ def create_app(settings: Settings) -> Starlette:
                 cards = [_card(e) for e in found[(page - 1) * PER_PAGE : page * PER_PAGE]]
             elif view == "saved":
                 cards = [_card(e) for e in entries if e.app and e.app.status == "saved"]
+            elif view == "resumes":
+                cards = [_card(e) for e in everything if e.job.id in drafted]
             elif view == "applied":
                 hidden = ("saved", "not_interested")
                 tracked = [e for e in entries if e.app and e.app.status not in hidden]
@@ -245,9 +288,10 @@ def create_app(settings: Settings) -> Starlette:
                     e
                     for e in entries
                     if wanted <= set(tokens(f"{e.job.title} {e.job.company}"))
-                    and (query or e.fit.eligible or e.fit.title > 0.5)
+                    and show in ("", _group(e))
                 ]
-                found.sort(key=lambda e: (not e.fit.eligible, -e.fit.score, e.job.id))
+                order = list(GROUPS)
+                found.sort(key=lambda e: (order.index(_group(e)), -e.fit.score, e.job.id))
                 total = len(found)
                 cards = [_card(e) for e in found[(page - 1) * PER_PAGE : page * PER_PAGE]]
             reply = render(
@@ -259,6 +303,10 @@ def create_app(settings: Settings) -> Starlette:
                 view=view,
                 cards=cards,
                 query=query,
+                drafted=drafted,
+                groups=[(k, *GROUPS[k], groups[k]) for k in GROUPS if groups[k]],
+                show=show,
+                in_full=sum(e.review is not None for e in entries),
                 page=page,
                 pages=-(-total // PER_PAGE),
                 total=total,
@@ -266,6 +314,11 @@ def create_app(settings: Settings) -> Starlette:
                 has_profile=profile is not None,
                 has_search=any(s.active for s in load_searches(settings)),
                 progress=Counter(e.stage for e in entries),
+                full_reviews=settings.shortlist.full_reviews,
+                waiting={
+                    "read": len(shortlist.to_read(entries)),
+                    "review": len(shortlist.to_review(entries, settings.shortlist.full_reviews)),
+                },
                 worth=sum(e.for_today for e in entries),
                 stored=len(everything),
                 due=sum(_card(e)["due"] for e in everything if e.app),
@@ -285,8 +338,9 @@ def create_app(settings: Settings) -> Starlette:
             return render(
                 "job.html",
                 view="",
+                here=f"/job/{job_id}",
                 c=_card(entry),
-                drafted=job_id in applying.drafted(session),
+                drafted=applying.drafted(session),
                 description=plain_text(entry.job.description or ""),
                 message=request.query_params.get("message", ""),
             )
@@ -296,7 +350,7 @@ def create_app(settings: Settings) -> Starlette:
         if found is None:
             return render("error.html", 404, text="There is no application draft for this job.")
         message = request.query_params.get("message", "")
-        return render("application.html", view="", a=found, message=message)
+        return render("application.html", view="", a=found, message=message, here=request.url.path)
 
     async def remake(request: Request) -> RedirectResponse:
         return await run_in_threadpool(_remake, request, await request.form())
@@ -398,6 +452,7 @@ def create_app(settings: Settings) -> Starlette:
             Route("/job/{job_id:int}/preview/{page:int}", preview),
             Route("/search", search_now, methods=["POST"]),
             Route("/search/status", status),
+            *work.routes(settings, worker, render, back),
             Mount("/static", StaticFiles(directory=HERE / "static")),
         ],
         middleware=[
@@ -440,6 +495,7 @@ class SameSite:
                 message["headers"] = [
                     *message["headers"],
                     (b"content-security-policy", _CSP.encode()),
+                    (b"cache-control", b"no-cache"),
                     (b"x-content-type-options", b"nosniff"),
                     (b"referrer-policy", b"same-origin"),
                 ]

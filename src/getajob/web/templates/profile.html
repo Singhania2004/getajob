@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Profile · getajob{% endblock %}
+{% macro input(name, label, value, lists) %}
+<label>{{ label }}{% if name in lists %} <span class="muted">(one per line)</span>
+<textarea name="{{ name }}" rows="{{ [value | default([], true) | length, 2] | max }}">{{ value | default([], true) | join("\n") }}</textarea>
+{% elif name in ("summary", "text") %}
+<textarea name="{{ name }}" rows="3">{{ value or "" }}</textarea>
+{% else %}<input name="{{ name }}" value="{{ value or '' }}">{% endif %}</label>
+{% endmacro %}
+{% block body %}
+<h1>Your profile</h1>
+{% if problem %}<p class="notice">{{ problem }}</p>{% endif %}
+{% if not profile and not problem %}<p class="lead">Start here. Add your resume, and the AI turns it into a profile that you can correct.</p>{% endif %}
+
+<details class="card" {% if not profile %}open{% endif %}>
+  <summary>{{ "Build it again from your resume and links" if profile else "Build my profile" }}</summary>
+  <form method="post" action="/profile/build" enctype="multipart/form-data" class="stack">
+    <label>Resume, PDF or Word {% if resume %}<span class="muted">(now using {{ resume }}; choose a file to replace it)</span>{% endif %}
+      <input type="file" name="resume" accept=".pdf,.docx" {% if not resume %}required{% endif %}></label>
+    <label>GitHub username <span class="muted">(optional)</span><input name="github" value="{{ github }}" autocomplete="off"></label>
+    <label>Portfolio website <span class="muted">(optional)</span><input name="portfolio" value="{{ portfolio }}" placeholder="https://" autocomplete="off"></label>
+    <p class="muted">Your resume text and these pages are sent to the AI: {{ ai }}. Nothing goes anywhere else.{% if profile %} What you edited by hand is kept, but jobs will need to be read again.{% endif %}</p>
+    <button class="primary" {% if not ai_ready or ai_state.running %}disabled{% endif %}>Build my profile</button>
+  </form>
+</details>
+
+{% if profile %}
+<p class="muted">Everything on your resumes comes from here. Open an entry to correct it. Your edits are trusted and do not cause jobs to be read again.</p>
+
+<details class="card"><summary>{{ profile.basics.name }}{% if profile.basics.headline %}, {{ profile.basics.headline }}{% endif %}</summary>
+  <form method="post" action="/profile/edit" class="stack"><input type="hidden" name="kind" value="basics">
+    {% for name, label in basics %}{{ input(name, label, profile.basics[name], lists) }}{% endfor %}
+    <button>Save</button></form>
+</details>
+
+<h2>Skills</h2>
+<div class="chips">{% for category, names in skills.items() %}<div>{% if category %}<b>{{ category }}</b>{% endif %}{% for n in names %}<span>{{ n }}</span>{% endfor %}</div>{% endfor %}</div>
+<details class="card"><summary>Edit {{ profile.skills | length }} skills</summary>
+  <form method="post" action="/profile/edit" class="stack"><input type="hidden" name="kind" value="skills">
+    {% for category, names in skills.items() %}
+    <fieldset><label>Group <input name="category" value="{{ category }}"></label>
+      <label>Skills <span class="muted">(one per line)</span><textarea name="names" rows="{{ [names | length, 12] | min }}">{{ names | join("\n") }}</textarea></label></fieldset>
+    {% endfor %}
+    <fieldset><label>New group <input name="category"></label><label>Skills <span class="muted">(one per line)</span><textarea name="names" rows="2"></textarea></label></fieldset>
+    <button>Save</button></form>
+</details>
+
+{% for kind, (label, model, fields) in sections.items() %}
+<h2>{{ label }}</h2>
+{% for item in profile[kind] + [none] %}
+<details class="card {{ 'add' if not item }}"><summary>{% if item %}{{ item[fields[0][0]] | truncate(110) }}{% if kind == "experience" %}, {{ item.company }}{% elif kind == "education" and item.degree %}, {{ item.degree }}{% endif %}{% if item.start or item.end %}<span class="when">{{ item.start }}{% if item.start and item.end %} to {% endif %}{{ item.end }}</span>{% elif item.date %}<span class="when">{{ item.date }}</span>{% endif %}{% else %}+ Add{% endif %}</summary>
+  <form method="post" action="/profile/edit" class="stack"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="id" value="{{ item.id if item else '' }}">
+    {% for name, text in fields %}{{ input(name, text, item[name] if item else none, lists) }}{% endfor %}
+    {% if kind in ("experience", "projects") %}
+    {% for b in item.bullets if item %}<label>{% if loop.first %}Lines <span class="muted">(empty one to remove it)</span>{% else %}<span class="hidden">Line {{ loop.index }}</span>{% endif %}<textarea name="bullet:{{ b.id }}" rows="2">{{ b.text }}</textarea></label>{% endfor %}
+    <label>New lines <span class="muted">(one per line)</span><textarea name="new_bullets" rows="2"></textarea></label>
+    {% endif %}
+    <div class="actions"><button>Save</button>{% if item %}<button name="remove" value="1" class="quiet">Remove this entry</button>{% endif %}</div></form>
+</details>
+{% endfor %}
+{% endfor %}
+
+{% if profile.lacks %}<h2>What you said you don't have</h2>
+<details class="card"><summary>{{ profile.lacks | join(", ") | truncate(120) }}</summary>
+  <form method="post" action="/profile/edit" class="stack"><input type="hidden" name="kind" value="lacks">
+    <label>Never asked again <span class="muted">(one per line)</span><textarea name="lacks" rows="4">{{ profile.lacks | join("\n") }}</textarea></label><button>Save</button></form></details>{% endif %}
+{% endif %}
+{% endblock %}

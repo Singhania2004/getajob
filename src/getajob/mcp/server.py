@@ -13,6 +13,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from getajob import __version__
+from getajob.ai import guidance
 from getajob.config import ConfigError, get_settings
 from getajob.core import shortlist
 from getajob.core.apply import service as applying
@@ -96,24 +97,16 @@ def get_profile() -> dict[str, Any]:
     return {"version": version, "profile": store.dump_profile(profile)}
 
 
-@mcp.tool()
+@mcp.tool(
+    description=f"""Verify and save the COMPLETE profile; anything left out is removed.
+
+{guidance.PROFILE}
+
+Use source 'user' only for facts the user told you, quoting their words. To update, start from
+get_profile and pass its version as base_version. Do not ask the user about conflicts; tell them the
+`decisions`. If saved is false, nothing was written: fix every error."""
+)
 def save_profile(profile: Profile, base_version: int | None = None) -> dict[str, Any]:
-    """Verify and save the COMPLETE profile; anything left out is removed.
-
-    Every new or changed item needs `evidence`: verbatim quotes from ingested text. Names,
-    titles, dates and tech must be spelled as in those quotes, and any number or proper noun in
-    free text must appear in them. Use source 'user' only for facts the user told you, quoting
-    their words. To update, start from get_profile, keep existing ids, and pass its version as
-    base_version.
-
-    When sources disagree, do not choose and do not ask the user: add a `conflicts` entry to the
-    item with what each source says. The server applies a fixed rule (user, then resume; else
-    leave the detail out) and returns `decisions`. Different wording for the same fact is not a
-    conflict. A real conflict is two dates, two titles, or a link to a different project.
-
-    If saved is false, nothing was written: fix every error, and drop a claim you
-    cannot support rather than rewording it to pass.
-    """
     try:
         return store.save_profile(get_settings(), profile, base_version)
     except store.ProfileError as exc:
@@ -144,23 +137,19 @@ def get_searches() -> dict[str, Any]:
     }
 
 
-@mcp.tool()
-def save_search(search: JobSearch) -> dict[str, Any]:
-    """Create a job search, or replace one by passing its id. Returns what to ask next.
+@mcp.tool(
+    description=f"""Create a job search, or replace one by passing its id. Returns what to ask next.
 
-    How to use it:
-    - Let the user describe what they want in their own words, then save at once with everything
-      they said, even if incomplete. Never make them repeat something.
-    - Fill gaps from get_profile only as basis 'assumed' (e.g. seniority from graduation date).
-      Infer what suits them, but never narrow their request to match their past.
-    - Mark 'must' only if they were firm ("only", "has to"); otherwise 'prefer'.
-    - Then, in ONE short message: ask `review.ask_now`, state the `confirm` assumptions, and
-      mention that they can add any `optional` topic. Phrase it for this person, not verbatim.
-    - To only look at certain places or remote jobs, do not edit the search: use `where` in
-      get_shortlist. If `readings.to_repeat` is above 0, tell the user before reading again.
-    - If they don't care or say "just search", save the open fields with empty `values` and stop
-      asking. Clearly different goals (internship now, full-time later) are separate searches.
-    """
+Let the user describe what they want in their own words, then save at once.
+{guidance.SEARCH}
+- Then, in ONE short message: ask `review.ask_now`, state the `confirm` assumptions, and mention
+  that they can add any `optional` topic. Phrase it for this person, not verbatim.
+- To only look at certain places or remote jobs, do not edit the search: use `where` in
+  get_shortlist. If `readings.to_repeat` is above 0, tell the user before reading again.
+- If they say "just search", save the open fields with empty `values` and stop asking. Clearly
+  different goals (internship now, full-time later) are separate searches."""
+)
+def save_search(search: JobSearch) -> dict[str, Any]:
     try:
         return shortlist.change_search(get_settings(), search)
     except search_store.SearchError as exc:
@@ -263,12 +252,14 @@ def get_quick_reads(limit: int = 30, where: list[str] | None = None) -> dict[str
     return _guarded(shortlist.quick_read_queue, max(1, min(limit, 40)), where)
 
 
-@mcp.tool()
-def save_quick_reads(reads: list[QuickRead]) -> dict[str, Any]:
-    """Save one line per job. Set `unclear` when unsure: the job then gets a full review.
+@mcp.tool(
+    description=f"""Save one line per job.
 
-    Quotes must be copied verbatim. Fix and resend only the jobs listed in `errors`.
-    """
+{guidance.QUICK}
+
+Fix and resend only the jobs listed in `errors`."""
+)
+def save_quick_reads(reads: list[QuickRead]) -> dict[str, Any]:
     return _guarded(shortlist.save_quick_reads, reads)
 
 
@@ -284,18 +275,13 @@ def get_review_queue(limit: int = 5, where: list[str] | None = None) -> dict[str
     return _guarded(shortlist.review_queue, max(1, min(limit, 10)), where)
 
 
-@mcp.tool()
-def save_reviews(reviews: list[JobReview]) -> dict[str, Any]:
-    """Save your reviews. The server checks them and computes the verdict: apply, maybe or skip.
+@mcp.tool(
+    description=f"""Save your reviews: apply, maybe or skip.
 
-    - Copy each `job_quote` verbatim from that job's `posting`.
-    - Rate 'unknown' when the posting is silent; that lowers confidence, not the score.
-    - Leave out `preferences`; put a clash with the user's notes under `concerns`.
-    - Cite the profile ids that support a skills rating.
-    - Write reasons for the user in plain words. Do not add numbers or names found in neither the
-      posting, the profile nor the request (so no "4 of 5 skills").
-    Fix and resend only the reviews listed in `errors`.
-    """
+{guidance.REVIEW}
+Fix and resend only the reviews listed in `errors`."""
+)
+def save_reviews(reviews: list[JobReview]) -> dict[str, Any]:
     return _guarded(shortlist.save_reviews, reviews)
 
 
@@ -308,24 +294,14 @@ def get_draft_context(job_id: int) -> dict[str, Any]:
     return _guarded(applying.draft_context, job_id)
 
 
-@mcp.tool()
-def save_draft(draft: Draft) -> dict[str, Any]:
-    """Make a tailored resume and cover letter as PDF and Word, plus a referral message and prep.
+@mcp.tool(
+    description=f"""Make a tailored resume and cover letter as PDF and Word, with message and prep.
 
-    - `needs` first: what the advert really asks for, each with the profile items that show it.
-      Do not ask about anything listed in the profile's `lacks`.
-    - Then tailor: the 3 or 4 projects and up to 18 skills that answer those needs, the strongest
-      line of each entry first, lines that answer nothing left out.
-    - Reword lines that would read better for this job. Words may come from the same entry, or
-      from a need that cites that line; the user confirms the latter on the page.
-    - Letter: about 200 words in plain, specific prose. Say why this job, then the user's best
-      two or three proofs. No flattery, no clichés, no skills they lack.
-    - Keep what the employer says and what the user has done in separate paragraphs: the first
-      with a `job_quote`, the second with `profile_ids`.
-    - In interview notes, name a gap honestly and what the user could say instead.
-    Fix and resend if `errors` is returned. Then give the user the full `folder` path, any
-    `problems`, and the questions in `ask_the_user`. Nothing is sent to anyone.
-    """
+{guidance.DRAFT}
+Fix and resend if `errors` is returned. Then give the user the full `folder` path, any `problems`,
+and the questions in `ask_the_user`. Nothing is sent to anyone."""
+)
+def save_draft(draft: Draft) -> dict[str, Any]:
     return _guarded(applying.save_draft, draft)
 
 
