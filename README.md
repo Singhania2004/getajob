@@ -36,7 +36,7 @@ uv run getajob init
 
 **4. See the results:** `uv run getajob open`
 
-**5. Apply:** tell Claude *"prepare my application for job 12"*, using the number in the job page's address. Approve it on the page, download the files, and apply on the employer's site.
+**5. Apply:** tell Claude *"prepare my application for job 12"*, using the number in the job page's address. Claude gives you the folder with your resume and cover letter. Look them over, then apply on the employer's site.
 
 ## Everyday use
 
@@ -46,11 +46,11 @@ uv run getajob open
 
 This opens a private page on your computer with the jobs worth your time, why each one fits or doesn't, and a button to the application.
 
-1. Choose **Find new jobs** (at most once an hour; it takes about two minutes).
+1. Choose **Find new jobs** (at most once an hour; it takes about three minutes). New jobs join the old ones, labelled **New**.
 2. Optional: `uv run getajob descriptions` fetches a few missing job descriptions, the places you want most first. Once or twice a day is enough.
 3. Tell Claude *"review my new jobs"*. A cheap helper reads them all, then Claude reviews the best in full.
 4. On **Today**: open the application, save it, or say *Not for me* and why, which improves the order.
-5. Tell Claude *"prepare my application for job 12"*, then approve it on the job's page.
+5. Tell Claude *"prepare my application for job 12"*, then check the files it makes.
 6. **Applied** reminds you to follow up after a week.
 
 Nothing is ever submitted for you.
@@ -134,7 +134,8 @@ uv run getajob jobs --search <search-id>     # list what is stored
 - **Job boards** come from [JobSpy](https://github.com/speedyapply/JobSpy), used as a library; no separate JobSpy MCP server is needed. Boards are chosen by the country in your search, so write locations as "City, Country".
 - **Company pages** on Greenhouse and Lever are read directly. Copy `companies.example.toml` to `companies.toml` and add companies.
 - **Duplicates** are merged when company, title, and description or city agree. If in doubt they stay separate.
-- **Closed jobs** disappear once they leave a company's page, or after 30 days without being seen on a board.
+- **Closed jobs** disappear once they leave a company's page, or after 30 days without being seen on a board. After each search, the jobs on **Today** that it did not see are also checked, employer's page first, and closed ones removed. Indeed and Glassdoor do not let programs open their job pages, so many cards say *Could not confirm it is still open*.
+- **New** marks jobs first found by the latest search. Tick *New since last search* under **Filter** to see only those; look under **Waiting** too, because **Today** needs a review first.
 
 **Limits.** Each run makes a few spaced-out requests per source and continues with the remaining queries next time. A source that blocks us (HTTP 429 or 403) stops at once and rests for a minute, doubling each time, up to a day. Other sources carry on. LinkedIn limits job pages more tightly than searches, so its descriptions can arrive a few runs later; until then the job is listed without one.
 
@@ -152,7 +153,7 @@ Every job is considered; only the depth differs.
 
 **Claude usage.** Both reading steps use your Claude plan; no API key is needed. Results are saved as they come, so a usage limit loses nothing. A job is read again only if its text or pay, your profile or your search changes, so editing the roles, level, skills or industries of your search means re-reading. Changing its places, pay, job type or exclusions only reruns the free rules. Run `/usage` in Claude Code to see where you stand.
 
-**Filters** on the page (place, work mode, type, pay stated, date, verdict) only narrow what is shown, so they are free. Places come from your saved searches, and "nearby" covers towns within 50 km. Claude can do the same: *"review my remote and Leeds jobs"*.
+**Filters** on the page (place, work mode, type, pay stated, date, verdict, new) only narrow what is shown, so they are free. Places come from your saved searches, and "nearby" covers towns within 50 km. Claude can do the same: *"review my remote and Leeds jobs"*.
 
 A pay rule can depend on place, for example *"outside Delhi only above 8 LPA"*.
 
@@ -162,9 +163,16 @@ Company pages list every job they have, so only plausible ones are stored. After
 
 ## Applying
 
-Tell Claude *"prepare my application for job 12"*. It drafts a tailored resume, a cover letter, a referral message and likely interview questions. You see every change on the job's page, edit the letter, and approve; then the PDF and Word files are made in `data/applications/`. Nothing is sent.
+Tell Claude *"prepare my application for job 12"*. It makes a tailored resume and cover letter at once, as PDF and Word, in `data/applications/`, plus a referral message and likely interview questions. Nothing is sent.
 
-Code checks the draft. A reworded resume line may only use words from the same entry, and numbers from the same line. Anything the letter says about you must cite your profile. Words can still be combined misleadingly, so read it before you approve.
+- **Layout:** one column, no tables, clickable links, and the section order and length (one or two pages) of your own resume. If it runs over, the least relevant lines are left out and listed.
+- **Tailoring:** Claude lists what the advert asks for. The job's page (`uv run getajob open`) shows which of it is on your resume, left out, or not in your profile.
+- **Questions:** Claude asks about what is missing. A yes is saved to your profile in your words; a no is remembered and not asked again. Then ask for the application again.
+- **Changes:** on the page you can see the resume, keep your own wording, edit the letter and make the files again.
+
+Code checks every draft. A reworded line may only use words from the same entry and numbers from the same line. It may borrow the advert's wording, but that is printed only after you tick it. Anything the letter says about you must cite your profile. The finished files are then read back to confirm that every line and link is there. Words can still be combined misleadingly, so read everything before you send it.
+
+There is no "ATS score": each checker invents its own.
 
 ## Configuration
 
@@ -194,7 +202,7 @@ src/getajob/
   core/profile/     schema, ingest, grounding (evidence checks), conflicts, ids, store
   core/search/      job search schema, follow-up questions, store
   core/jobs/        discovery runs, deduplication, listing
-  core/apply/       application drafts: checks, documents, approval
+  core/apply/       application drafts: checks, page layout, PDF and Word files
   core/match/       places, level, fit, text similarity, quick-read and review checks
   core/shortlist.py what to show today, review queue, clean-up
   core/tracker.py   decisions, applications, follow-ups

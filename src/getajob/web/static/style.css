@@ -37,6 +37,7 @@ p { margin: .5rem 0; }
 .top { display: flex; gap: .5rem; }
 .tag, .count { font-size: .8rem; font-weight: 600; padding: .1rem .55rem; border-radius: 99px; background: var(--plain); }
 .tag.apply, .tag.tracked { background: var(--good); color: var(--good-text); }
+.tag.new { border: 1px solid currentColor; background: none; }
 .tag.maybe, .count { background: var(--warn); color: var(--warn-text); }
 .facts { list-style: none; display: flex; flex-wrap: wrap; gap: .1rem 1.1rem; padding: 0; margin: .4rem 0; font-size: .95rem; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .8rem; }
@@ -74,3 +75,4 @@ blockquote { margin: .25rem 0; padding-left: .8rem; border-left: 3px solid var(-
 .change { margin: .8rem 0; padding-left: .8rem; border-left: 3px solid var(--line); }
 .change p { margin: .2rem 0 0; }
 .full textarea { width: 100%; box-sizing: border-box; }
+.page { display: block; width: 100%; height: auto; margin: .8rem 0; border: 1px solid var(--line); background: #fff; }

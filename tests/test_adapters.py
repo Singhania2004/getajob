@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 import respx
 
+from getajob.adapters import details
 from getajob.adapters.base import employment_types, html_to_text
 from getajob.adapters.company_boards import CompanyBoardAdapter
 from getajob.adapters.details import fetch_detail, parse_posting
@@ -207,3 +208,51 @@ def test_text_helpers():
     assert employment_types("full_time internship") == ["internship", "full_time"]
     assert employment_types("International sales") == []
     assert html_to_text("<p>a&nbsp;b</p><script>x</script><li>c") == "a b\n\n- c"
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("page", "closed"),
+    [
+        ("<p>No longer accepting applications</p>", True),
+        ("<p>Sorry, this position has been filled.</p>", True),
+        ("<p>The job is no longer available.</p>", True),
+        ("<p>We reply once the position has been filled.</p>", False),
+        ("<script>var m = 'This job has expired';</script><p>Cook</p>", False),
+        ("", False),
+    ],
+)
+def test_a_page_that_says_the_job_closed(page, closed):
+    html = f"<html><head><title>Chef</title></head><body>{page}</body></html>" if page else ""
+    respx.get("https://x.test/1").respond(html=html)
+    detail = fetch_detail("https://x.test/1")
+    assert detail.closed == closed and detail.page_title == ("Chef" if page else "")
+
+
+@respx.mock
+def test_advert_links_cannot_reach_the_users_network():
+    inside = respx.get("http://127.0.0.1/admin").respond(html="secret")
+    assert fetch_detail("http://127.0.0.1/admin", public_only=True).error == "UnsupportedProtocol"
+    assert not inside.called
+
+
+@pytest.mark.parametrize(
+    ("status", "data", "expected"),
+    [
+        (200, {"jobDetails": {"description": "<p>Cook</p>"}}, details.Detail("Cook")),
+        (303, {"metaSearch": {"isExpiredJob": "1"}}, details.Detail(error="expired", closed=True)),
+        (406, {}, details.Detail(error="HTTP 406", blocked=True)),
+        (200, [], details.Detail(error="no description (HTTP 200)")),
+    ],
+)
+def test_naukri_details(monkeypatch, status, data, expected):
+    monkeypatch.setattr(details, "_naukri_reply", lambda *_: (status, data))
+    assert details.naukri_detail("nk-1") == expected
+
+
+def test_naukri_details_survive_a_change_in_jobspy(monkeypatch):
+    def broken(*_):
+        raise ImportError
+
+    monkeypatch.setattr(details, "_naukri_reply", broken)
+    assert details.naukri_detail("nk-1").error == "ImportError"

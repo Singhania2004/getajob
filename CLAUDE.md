@@ -27,6 +27,7 @@ uv run getajob prune       # preview unrelated jobs; --apply backs up, then remo
 ## Architecture rules
 - **Core makes no LLM calls** and does not use MCP sampling. Tools return context to Claude and accept results back through validating tools (`save_profile`, `save_reviews`, `save_draft`).
 - **No fabrication, enforced in code.** Claude's output must cite profile item IDs or quote the source, and code computes scores and verdicts. Test every validator with deliberately fabricated input.
+- **Application files** are written by `core/apply/render.py` (Typst and python-docx) from one list of blocks and read back by `problems()`. Keep one column, no tables. Wording borrowed from an advert is printed only once the user ticks it.
 - **Three passes, to save the user's Claude allowance:** rules on every job, the `job-reader` agent (cheap model, short extracts) on the rest, full review of the top `full_reviews`. Keep tool output and prompts short.
 - **Readings must outlive cheap changes.** Only the advert's text or pay, the profile, or a search's roles, level, skills or industries may expire them; place, pay and type are rules (`shortlist._aim`). Filters (`core/filters.py`) never trigger a review.
 - **`data/profile.yaml` is the source of truth.** The user's hand edits are trusted. Item IDs are never reused or changed.

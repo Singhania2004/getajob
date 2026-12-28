@@ -17,7 +17,7 @@ from getajob.core.profile.conflicts import decisions, resolve_conflicts
 from getajob.core.profile.grounding import check_profile, user_stated
 from getajob.core.profile.ids import assign_ids, duplicate_ids
 from getajob.core.profile.ingest import load_sources
-from getajob.core.profile.schema import Profile
+from getajob.core.profile.schema import Bullet, Evidence, Fact, Profile, Skill
 
 _HEADER = """\
 # Your candidate profile. Edit freely: your edits are trusted and need no evidence.
@@ -33,7 +33,7 @@ class ProfileError(Exception):
 def dump_profile(profile: Profile) -> dict[str, Any]:
     def prune(node: Any) -> Any:
         if isinstance(node, dict):
-            return {k: prune(v) for k, v in node.items() if not (k == "conflicts" and not v)}
+            return {k: prune(v) for k, v in node.items() if v or k not in ("conflicts", "lacks")}
         return [prune(v) for v in node] if isinstance(node, list) else node
 
     return prune(profile.model_dump(mode="json", exclude_none=True))
@@ -137,6 +137,8 @@ def save_profile(
             if errors:
                 return _rejected(*errors)
 
+            if current:  # an answer is not lost because Claude left it out
+                profile.lacks = list(dict.fromkeys([*current.lacks, *profile.lacks]))
             assign_ids(profile, current, used)
             if errors := resolve_conflicts(profile, current, settings.primary_source):
                 return _rejected(*errors)
@@ -156,6 +158,29 @@ def save_profile(
             }
     finally:
         engine.dispose()
+
+
+def add_answers(settings: Settings, facts: list[Fact], lacks: list[str]) -> dict[str, Any]:
+    """Add what the user said in answer to a question, checked like any other item."""
+    profile, version = load_profile(settings)
+    if profile is None:
+        return _rejected("There is no profile yet. Build it first.")
+    profile = profile.model_copy(deep=True)
+    parents = {e.id: e for e in (*profile.experience, *profile.projects)}
+    names = {s.name.casefold() for s in profile.skills}
+    for fact in facts:
+        evidence = [Evidence(source="user", quote=fact.quote)]
+        if fact.entry_id is None:
+            if fact.text.casefold() not in names:
+                category = fact.category or None
+                skill = Skill(name=fact.text, category=category, evidence=evidence)
+                profile.skills.append(skill)
+        elif parent := parents.get(fact.entry_id):
+            parent.bullets.append(Bullet(text=fact.text, evidence=evidence))
+        else:
+            return _rejected(f"unknown entry_id {fact.entry_id!r}")
+    profile.lacks = list(dict.fromkeys([*profile.lacks, *lacks]))
+    return save_profile(settings, profile, version)
 
 
 def _rejected(*errors: str) -> dict[str, Any]:

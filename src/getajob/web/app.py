@@ -29,6 +29,7 @@ from starlette.responses import (
     JSONResponse,
     PlainTextResponse,
     RedirectResponse,
+    Response,
 )
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
@@ -36,6 +37,7 @@ from starlette.staticfiles import StaticFiles
 from getajob.config import Settings
 from getajob.core import shortlist, tracker
 from getajob.core.apply import service as applying
+from getajob.core.apply.render import page_image
 from getajob.core.filters import JobFilter, place_choices
 from getajob.core.jobs import service
 from getajob.core.jobs.discovery import check_open
@@ -97,7 +99,11 @@ def _freshness(job: Job) -> str:
         return "Closed: the advert is gone"
     latest = max(live, key=lambda p: p.last_seen)
     where = "the employer's page" if latest.source in _COMPANY_PAGES else latest.source.capitalize()
-    return f"Seen on {where} {_ago(latest.last_seen)}"
+    seen = f"Seen on {where} {_ago(latest.last_seen)}"
+    if job.check_result == "open":
+        return f"Checked {_ago(job.checked_at)}: still open"
+    unsure = job.check_result and _ago(latest.last_seen) != "today"
+    return f"{seen}. Could not confirm it is still open" if unsure else seen
 
 
 def _card(entry: Entry, rank: int | None = None) -> dict[str, Any]:
@@ -118,6 +124,7 @@ def _card(entry: Entry, rank: int | None = None) -> dict[str, Any]:
         "links": _links(job),
         "freshness": _freshness(job),
         "is_open": entry.is_open,
+        "is_new": entry.is_new,
         "posted_ago": _ago(job.posted_at),
         "app": app,
         "due": bool(app and app.follow_up_on and app.follow_up_on <= date.today()),
@@ -140,10 +147,12 @@ def _filters(request: Request) -> tuple[JobFilter, str]:
         pay=one("pay", ("1",)) == "1",
         days=int(one("days", ("3", "7", "14", "30")) or 0),
         verdict=one("verdict", ("apply", "maybe", "skip")),
+        new=one("new", ("1",)) == "1",
     )
     values = [("where", w) for w in chosen.where]
     values += [("mode", chosen.mode), ("kind", chosen.kind), ("verdict", chosen.verdict)]
     values += [("pay", "1" if chosen.pay else ""), ("days", str(chosen.days or ""))]
+    values += [("new", "1" if chosen.new else "")]
     return chosen, urlencode([(k, v) for k, v in values if v])
 
 
@@ -164,7 +173,7 @@ class Discovery:
             return "Already searched within the last hour. Job boards block frequent requests."
         if not self.lock.acquire(blocking=False):
             return "A search is already running."
-        self.message = "Searching job boards. This takes about two minutes."
+        self.message = "Searching job boards. This takes about three minutes."
         threading.Thread(target=self._work, daemon=True).start()
         return self.message
 
@@ -173,6 +182,8 @@ class Discovery:
             report = service.discover(self.settings)
             failed = [s for s, r in report["sources"].items() if r.get("errors")]
             self.message = f"Found {report['new_jobs']} new jobs."
+            if closed := report["still_open"]["closed"]:
+                self.message += f" Removed {closed} from Today that have closed."
             if failed:
                 self.message += f" Some sources had problems: {', '.join(failed)}."
         except (SearchError, ProfileError) as exc:
@@ -287,27 +298,34 @@ def create_app(settings: Settings) -> Starlette:
         message = request.query_params.get("message", "")
         return render("application.html", view="", a=found, message=message)
 
-    async def approve(request: Request) -> RedirectResponse:
-        return await run_in_threadpool(_approve, request, await request.form())
+    async def remake(request: Request) -> RedirectResponse:
+        return await run_in_threadpool(_remake, request, await request.form())
 
-    def _approve(request: Request, form: Any) -> RedirectResponse:
+    def _remake(request: Request, form: Any) -> RedirectResponse:
         job_id = request.path_params["job_id"]
         originals = set(map(str, form.getlist("line"))) - set(map(str, form.getlist("use")))
         letter, message = str(form.get("letter", ""))[:8000], str(form.get("message", ""))[:2000]
         try:
-            applying.approve(settings, job_id, originals, letter, message)
+            applying.remake(settings, job_id, originals, letter, message)
             text = "Your files are ready."
         except applying.ApplyError as exc:
             text = str(exc)
         return back(request, {"next": f"/job/{job_id}/application"}, text)
 
     def file(request: Request) -> Any:
-        found = applying.approved_file(
-            settings, request.path_params["job_id"], request.path_params["name"]
-        )
+        wanted = request.path_params
+        found = applying.made_file(settings, wanted["job_id"], wanted["name"])
         if found is None:
             return render("error.html", 404, text="That file does not exist.")
-        return FileResponse(found[0], filename=found[1])
+        return FileResponse(found, filename=found.name)
+
+    def preview(request: Request) -> Response:
+        """The finished PDF as a picture, so the user sees exactly what an employer gets."""
+        found = applying.made_file(settings, request.path_params["job_id"], "resume.pdf")
+        image = page_image(found, request.path_params["page"]) if found else None
+        if image is None:
+            return PlainTextResponse("Not found", 404)
+        return Response(image, media_type="image/png", headers={"cache-control": "no-store"})
 
     def back(request: Request, form: Any, message: str = "") -> RedirectResponse:
         target = str(form.get("next") or "/")
@@ -375,8 +393,9 @@ def create_app(settings: Settings) -> Starlette:
             Route("/job/{job_id:int}/status", decide, methods=["POST"]),
             Route("/job/{job_id:int}/check", check, methods=["POST"]),
             Route("/job/{job_id:int}/application", application),
-            Route("/job/{job_id:int}/application", approve, methods=["POST"]),
+            Route("/job/{job_id:int}/application", remake, methods=["POST"]),
             Route("/job/{job_id:int}/file/{name}", file),
+            Route("/job/{job_id:int}/preview/{page:int}", preview),
             Route("/search", search_now, methods=["POST"]),
             Route("/search/status", status),
             Mount("/static", StaticFiles(directory=HERE / "static")),

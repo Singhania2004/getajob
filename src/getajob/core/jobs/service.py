@@ -32,7 +32,8 @@ def discover(
     report = discovery.discover(settings, searches, sources)
     shortlist.refresh(settings)
     today = shortlist.get_shortlist(settings)
-    report["progress"] = today["progress"]
+    report["still_open"] = discovery.recheck(settings, [j["id"] for j in today["jobs"]])
+    report["progress"] = shortlist.get_shortlist(settings)["progress"]
     return report
 
 

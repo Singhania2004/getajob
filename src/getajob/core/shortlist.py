@@ -9,7 +9,7 @@ from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +20,7 @@ from getajob.config import Settings
 from getajob.core import tracker
 from getajob.core.db import make_engine, make_session_factory
 from getajob.core.filters import JobFilter
+from getajob.core.jobs.discovery import last_search_start
 from getajob.core.jobs.listing import open_urls, summary
 from getajob.core.jobs.models import (
     Application,
@@ -35,7 +36,8 @@ from getajob.core.match import embeddings
 from getajob.core.match.fit import Fit, evaluate, plausible, profile_skills, wishes
 from getajob.core.match.quick import QuickRead, candidate_brief, check_quick_read, extract
 from getajob.core.match.review import JobReview, check_review, job_facts, verdict
-from getajob.core.profile.schema import Profile
+from getajob.core.profile import store as profile_store
+from getajob.core.profile.schema import Fact, Profile
 from getajob.core.profile.store import dump_profile, load_profile
 from getajob.core.search.schema import JobSearch
 from getajob.core.search.store import SearchError, dump_search, load_searches, save_search
@@ -54,6 +56,7 @@ class Entry:
     read: QuickRead | None = None
     review: JobReview | None = None
     result: dict[str, Any] | None = None  # verdict, score, confidence
+    is_new: bool = False  # found by the latest search
 
     @property
     def verdict(self) -> str | None:
@@ -166,6 +169,9 @@ def load_entries(
                 best[job.id] = Entry(job, fit, search, apps.get(job.id))
     entries = list(best.values())
     _learn(entries)
+    if since := last_search_start(session):
+        for entry in entries:
+            entry.is_new = entry.job.first_seen.replace(tzinfo=UTC) >= since
     if profile:
         reviews = {r.job_id: r for r in session.scalars(select(Review))}
         reads = {r.job_id: r for r in session.scalars(select(QuickReadRow))}
@@ -245,6 +251,8 @@ def entry_dict(entry: Entry) -> dict[str, Any]:
     out |= {
         "search_id": entry.search.id,
         "stage": entry.stage,
+        "new": entry.is_new,
+        "still_open": entry.job.check_result,
         "verdict": entry.verdict,
         "matched_skills": entry.fit.skills[:12],
         "against": entry.fit.objections,
@@ -437,6 +445,26 @@ def change_search(settings: Settings, search: JobSearch) -> dict[str, Any]:
     lost = len(before - done())
     if before:
         result["readings"] = {"kept": len(before) - lost, "to_repeat": lost}
+    return result
+
+
+def add_answers(settings: Settings, facts: list[Fact], lacks: list[str]) -> dict[str, Any]:
+    """Save the user's answers without expiring readings: one more fact is not worth rereading."""
+    with open_session(settings) as session:
+        entries, _ = load_entries(settings, session)
+        reads = {e.job.id for e in entries if e.read}
+        reviews = {e.job.id for e in entries if e.review}
+    result = profile_store.add_answers(settings, facts, lacks)
+    if result["saved"]:
+        with open_session(settings) as session:
+            entries, profile = load_entries(settings, session)
+            for e in entries:
+                if e.job.id in reads:
+                    row = session.get(QuickReadRow, e.job.id)
+                    row.basis = _read_basis(e.job, e.search, profile)
+                if e.job.id in reviews:
+                    session.get(Review, e.job.id).basis = _basis(e.job, e.search, profile)
+            session.commit()
     return result
 
 

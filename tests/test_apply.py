@@ -5,12 +5,13 @@ import pytest
 from docx import Document
 from starlette.testclient import TestClient
 
-from getajob.core.apply import service
+from getajob.core import shortlist
+from getajob.core.apply import render, service
 from getajob.core.apply.draft import Draft, check_draft
-from getajob.core.profile.schema import Profile
-from getajob.core.profile.store import _write_yaml
+from getajob.core.profile.schema import Fact, Profile
+from getajob.core.profile.store import _write_yaml, load_profile
 from getajob.web import app as web
-from test_shortlist import raw, ready, store  # noqa: F401
+from test_shortlist import raw, read, ready, store  # noqa: F401
 
 ADVERT = """Join our ward team.
 You will plan discharge with families using the MediTrack system.
@@ -43,6 +44,11 @@ PROFILE = {
 def draft(job_id=1, **changes):
     base = {
         "job_id": job_id,
+        "needs": [
+            {"need": "wound care", "job_quote": "wound care", "profile_ids": ["skill-wound"]},
+            {"need": "venepuncture", "job_quote": "venepuncture",
+             "question": "Have you taken blood samples?"},
+        ],
         "skills": ["skill-wound"],
         "experience": [{"id": "exp-ward", "lines": [
             {"id": "b-dress", "text": "Changed ward dressings for 12 patients each day"}]}],
@@ -121,45 +127,142 @@ def test_context_holds_what_is_needed_without_contact_details(ready, job_id):  #
         service.draft_context(ready, 999)
 
 
-def test_approval_makes_the_files(ready, job_id):  # noqa: F811
-    assert service.save_draft(ready, draft(job_id))["saved"] is True
+def test_saving_makes_checked_files_at_once(ready, job_id):  # noqa: F811
+    made = service.save_draft(ready, draft(job_id))
+    assert made["saved"] and made["pages"] == 1 and made["problems"] == []
+    assert made["shown"] == ["wound care"]
+    assert made["ask_the_user"] == ["Have you taken blood samples?"]
+    assert "Asha Rao - Resume.pdf" in made["files"]
     seen = service.view(ready, job_id)
     assert seen["changes"]["lines_left_out"] == ["Helped keep charts for 30 beds"]
     assert seen["changes"]["projects_left_out"] == ["Old Blog"]
     assert seen["changes"]["skills_left_out"] == ["Excel"]
-    assert service.approved_file(ready, job_id, "resume.pdf") is None  # not approved yet
-
-    result = service.approve(ready, job_id, set(), seen["letter"] + "\n\nPS: edited", "Hi")
-    assert result["pages"] == 1
-    path, name = service.approved_file(ready, job_id, "resume.pdf")
+    path = service.made_file(ready, job_id, "resume.pdf")
     text = " ".join("".join(page.get_text() for page in pymupdf.open(path)).split())
     for part in ("Asha Rao", "each day", "City Hospital", "Rota App", "BSc Nursing", "Wound care"):
         assert part in text
-    assert "Excel" not in text and name == "Asha Rao - Resume.pdf"
-    word = "\n".join(p.text for p in Document(path.with_name("letter.docx")).paragraphs)
+    assert "Excel" not in text
+
+    service.remake(ready, job_id, set(), seen["letter"] + "\n\nPS: edited", "Hi")
+    letter = service.made_file(ready, job_id, "letter.docx")
+    word = "\n".join(p.text for p in Document(letter).paragraphs)
     assert "PS: edited" in word and "Dear hiring team at Hospital 1" in word
 
 
 def test_own_wording_can_be_kept(ready, job_id):  # noqa: F811
     service.save_draft(ready, draft(job_id))
-    service.approve(ready, job_id, {"b-dress"}, "Hello", "Hi")
-    path, _ = service.approved_file(ready, job_id, "resume.docx")
-    text = "\n".join(p.text for p in Document(path).paragraphs)
+    service.remake(ready, job_id, {"b-dress"}, "Hello", "Hi")
+    text = "\n".join(
+        p.text for p in Document(service.made_file(ready, job_id, "resume.docx")).paragraphs
+    )
     assert "Changed dressings for 12 patients a day on the ward" in text
 
 
-def test_page_approves_and_serves_only_known_files(ready, job_id):  # noqa: F811
+def test_the_adverts_words_wait_for_the_user(ready, job_id):  # noqa: F811
+    text = "Changed dressings and wound care for 12 patients a day"
+    need = {"need": "wound care", "job_quote": "wound care", "profile_ids": ["b-dress"]}
+    made = service.save_draft(ready, draft(job_id, needs=[need], **line(text)))
+    assert made["lines_to_confirm"] == 1
+    path = service.made_file(ready, job_id, "resume.docx")
+    assert "wound care for" not in "\n".join(p.text for p in Document(path).paragraphs)
+    service.remake(ready, job_id, set(), "Hello", "Hi")  # ticked
+    assert "wound care for" in "\n".join(p.text for p in Document(path).paragraphs)
+
+
+@pytest.mark.parametrize(
+    ("need", "problem"),
+    [
+        ({"need": "wound care", "job_quote": "ten years"}, "quote is not in the advert"),
+        ({"need": "wound care", "job_quote": "wound care"}, "add a question"),
+        (
+            {"need": "wound care", "job_quote": "wound care", "profile_ids": ["skill-x"]},
+            "unknown profile ids",
+        ),
+    ],
+)
+def test_needs_are_checked(ready, job_id, need, problem):  # noqa: F811
+    result = service.save_draft(ready, draft(job_id, needs=[need]))
+    assert problem in " ".join(result["errors"])
+
+
+def test_a_need_cannot_smuggle_in_a_tool(ready, job_id):  # noqa: F811
+    need = {
+        "need": "MediTrack system",
+        "job_quote": "using the MediTrack system",
+        "profile_ids": ["b-dress"],
+    }
+    text = "Changed dressings using the MediTrack system for 12 patients"
+    result = service.save_draft(ready, draft(job_id, needs=[need], **line(text)))
+    assert "meditrack" in " ".join(result["errors"])
+
+
+def test_answers_reach_the_profile_without_new_readings(ready, job_id):  # noqa: F811
+    shortlist.save_quick_reads(ready, [read(job_id)])
+    fact = Fact(text="Phlebotomy", quote="Yes, I did Phlebotomy for a month")
+    assert shortlist.add_answers(ready, [fact], ["Plastering"])["saved"]
+    profile, _ = load_profile(ready)
+    assert "Phlebotomy" in [s.name for s in profile.skills] and profile.lacks == ["Plastering"]
+    with shortlist.open_session(ready) as session:
+        assert all(e.read for e in shortlist.load_entries(ready, session)[0])
+    invented = Fact(text="Surgery", quote="Yes, I did that")
+    assert shortlist.add_answers(ready, [invented], [])["saved"] is False
+    assert "plastering" in " ".join(
+        service.save_draft(ready, draft(job_id, **says("I did plastering.")))["errors"]
+    )
+
+
+def test_a_long_resume_loses_its_least_relevant_lines(ready, job_id):  # noqa: F811
+    words = "Planned the rota and checked every shift with the ward team before each week began "
+    projects = [
+        {"id": f"p{n}", "name": f"Project {n}",
+         "bullets": [{"id": f"p{n}-b{m}", "text": f"{words * 2}{n} {m}"} for m in range(6)]}
+        for n in range(5)
+    ]  # fmt: skip
+    _write_yaml(ready.profile_path, Profile.model_validate(PROFILE | {"projects": projects}))
+    made = service.save_draft(ready, draft(job_id, projects=[{"id": p["id"]} for p in projects]))
+    assert made["pages"] == 1 and made["lines_dropped_to_fit"] and made["problems"] == []
+    text = pymupdf.open(service.made_file(ready, job_id, "resume.pdf"))[0].get_text()
+    assert "Project 0" in text and "Student Nurse" in text
+
+
+def test_problems_are_noticed(tmp_path):
+    blocks = [render.Block("p", [render.Run("One")]), render.Block("p", [render.Run("Two")])]
+    pdf, _ = render.make_pdf(blocks, 10, "T", "A")
+    path = tmp_path / "x.pdf"
+    path.write_bytes(pdf)
+    assert render.problems(path, blocks) == []
+    assert "out of order" in render.problems(path, blocks[::-1])[0]
+    linked = [render.Block("p", [render.Run("One", url="https://x.test")])]
+    assert "link" in render.problems(path, linked)[0]
+
+
+def test_text_cannot_act_as_layout_code(tmp_path):
+    text = '#panic("x") *b* \\ $a$ <l> @ref // no'
+    pdf, _ = render.make_pdf([render.Block("p", [render.Run(text)])], 10, "T", "A")
+    assert "".join(text.split()) in "".join(pymupdf.open("pdf", pdf)[0].get_text().split())
+
+
+def test_section_order_follows_the_users_resume():
+    text = (
+        "Asha\nEDUCATION\nLeeds\nWork Experience:\nSkills used: Excel\nI have experience.\nSkills"
+    )
+    assert render.section_order(text)[:3] == ["education", "experience", "skills"]
+    assert render.section_order("") == list(render.DEFAULT_ORDER)
+
+
+def test_page_shows_and_serves_only_known_files(ready, job_id):  # noqa: F811
     service.save_draft(ready, draft(job_id))
     with TestClient(web.create_app(ready), base_url="http://127.0.0.1:8765") as client:
         url = f"/job/{job_id}"
         assert "See your application" in client.get(url).text
-        assert "Untick a line" in client.get(f"{url}/application").text
-        assert client.get(f"{url}/file/resume.pdf").status_code == 404
-        form = {"line": "b-dress", "letter": "Hello", "message": "Hi"}
-        page = client.post(f"{url}/application", data=form).text
-        assert "Your files" in page
+        page = client.get(f"{url}/application").text
+        assert "Your files" in page and "Have you taken blood samples?" in page
+        assert client.get(f"{url}/preview/1").content.startswith(b"\x89PNG")
+        assert client.get(f"{url}/preview/9").status_code == 404
         reply = client.get(f"{url}/file/resume.pdf")
         assert reply.content.startswith(b"%PDF")
+        form = {"line": "b-dress", "letter": "Hello", "message": "Hi"}
+        assert "Your files are ready" in client.post(f"{url}/application", data=form).text
         assert client.get(f"{url}/file/..%2f..%2fgetajob.db").status_code == 404
         evil = {"origin": "https://evil.test"}
         assert client.post(f"{url}/application", data=form, headers=evil).status_code == 403
@@ -171,4 +274,4 @@ def test_a_changed_profile_makes_the_draft_outdated(ready, job_id):  # noqa: F81
     _write_yaml(ready.profile_path, Profile.model_validate(changed))
     assert service.view(ready, job_id)["outdated"] is True
     with pytest.raises(service.ApplyError):
-        service.approve(ready, job_id, set(), "Hello", "Hi")
+        service.remake(ready, job_id, set(), "Hello", "Hi")

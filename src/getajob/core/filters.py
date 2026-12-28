@@ -28,9 +28,10 @@ class JobFilter:
     pay: bool = False
     days: int = 0
     verdict: str = ""
+    new: bool = False
 
     def __bool__(self) -> bool:
-        return any((self.where, self.mode, self.kind, self.pay, self.days, self.verdict))
+        return any((self.where, self.mode, self.kind, self.pay, self.days, self.verdict, self.new))
 
     def _in_place(self, entry: Entry) -> bool:
         job = entry.job
@@ -55,6 +56,7 @@ class JobFilter:
             and (not self.pay or yearly_pay(job) is not None)
             and (not self.days or bool(job.posted_at and job.posted_at >= since))
             and (not self.verdict or entry.verdict == self.verdict)
+            and (not self.new or entry.is_new)
         )
 
 

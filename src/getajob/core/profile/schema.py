@@ -109,6 +109,9 @@ class Profile(_Model):
     projects: list[Project] = Field(default_factory=list)
     education: list[Education] = Field(default_factory=list)
     achievements: list[Achievement] = Field(default_factory=list)
+    lacks: list[str] = Field(
+        default_factory=list, description="What the user said they do not have. Never ask again."
+    )
 
     def items(self) -> list[Item]:
         """Every item that carries an ID, bullets included."""
@@ -116,3 +119,14 @@ class Profile(_Model):
         for parent in (*self.experience, *self.projects):
             out += [parent, *parent.bullets]
         return out
+
+
+class Fact(_Model):
+    """One thing the user confirmed in conversation."""
+
+    text: str = Field(min_length=1, max_length=300, description="A skill's name, or a resume line.")
+    quote: str = Field(min_length=1, description="The user's own words, which must contain it.")
+    entry_id: str | None = Field(
+        default=None, description="The experience or project a resume line belongs to."
+    )
+    category: str | None = Field(default=None, description="For a skill: an existing category.")

@@ -250,3 +250,71 @@ def test_checking_whether_a_job_is_open(settings, session, monkeypatch, detail, 
     monkeypatch.setattr(discovery, "fetch_detail", lambda url, proxy=None: detail)
     assert discovery.check_open(settings, job.id) == expected
     assert list_jobs(session)["total"] == (0 if expected == "closed" else 1)
+
+
+@pytest.mark.parametrize(
+    ("employer", "board", "expected"),
+    [
+        (Detail(closed=True), Detail(TEXT), "closed"),  # the employer knows best
+        (Detail(page_title="Staff Nurse | Careers"), Detail(closed=True), "open"),
+        (Detail(page_title="Careers"), Detail(TEXT), "open"),
+        (Detail(page_title="Careers"), Detail(blocked=True), "unknown"),
+        (Detail(error="HTTP 500"), Detail(closed=True), "closed"),
+    ],
+)
+def test_the_employers_page_decides(settings, session, monkeypatch, employer, board, expected):
+    [job] = save_jobs(session, [raw(apply_url="https://employer.test/1")])
+    session.commit()
+
+    def answer(url, proxy=None, public_only=False):
+        assert public_only == ("employer" in url)
+        return employer if public_only else board
+
+    monkeypatch.setattr(discovery, "fetch_detail", answer)
+    assert discovery.check_open(settings, job.id) == expected
+    session.refresh(job)
+    assert job.check_result == expected and job.checked_at
+
+
+def test_recheck_skips_what_was_just_checked(settings, session, monkeypatch):
+    settings.discovery.delay_seconds = 0
+    jobs = save_jobs(session, [raw("1"), raw("2", company="Other")])
+    session.commit()
+    ids = [j.id for j in jobs]
+    assert sum(discovery.recheck(settings, ids).values()) == 0  # a search has just seen them
+    for job in jobs:
+        job.postings[0].last_seen = utcnow() - timedelta(days=3)
+    session.commit()
+    replies = {"1": Detail(closed=True), "2": Detail(TEXT)}
+    monkeypatch.setattr(discovery, "fetch_detail", lambda url, proxy=None: replies[url[-1]])
+    assert discovery.recheck(settings, ids) == {"open": 1, "closed": 1, "unknown": 0}
+    # A board lists the closed one again: it is checked at once, the open one is left alone.
+    save_jobs(session, [raw("1")])
+    session.commit()
+    assert discovery.recheck(settings, ids) == {"open": 0, "closed": 1, "unknown": 0}
+
+
+def test_new_means_found_by_the_latest_search(session):
+    def ran(hours, source="b"):
+        when = utcnow() - timedelta(hours=hours)
+        session.add(SourceRun(source=source, task_key="k", status="ok", finished_at=when))
+        session.commit()
+        return when
+
+    ran(48)
+    assert discovery.last_search_start(session) is None  # nothing earlier to compare with
+    first = ran(5)
+    ran(4.9)
+    ran(1, "b:pages")  # reading job pages is not a search
+    since = discovery.last_search_start(session)
+    assert first - timedelta(minutes=2) < since < first
+
+
+def test_a_blocked_source_leaves_the_attempts_to_others(settings, session, monkeypatch):
+    settings.discovery.max_details = 1
+    settings.discovery.delay_seconds = 0
+    session.add(SourceRun(source="indeed:pages", task_key="k", status="blocked"))
+    save_jobs(session, [raw("1"), raw("nk-2", "naukri", company="Other")])
+    session.commit()
+    monkeypatch.setattr(discovery, "naukri_detail", lambda external_id, proxy=None: Detail(TEXT))
+    assert discovery.fetch_descriptions(settings, [SEARCH]) == {"fetched": 1}

@@ -16,12 +16,12 @@ from sqlalchemy.orm import Session
 
 from getajob.adapters.base import Adapter, FetchResult, RawJob, Task
 from getajob.adapters.company_boards import CompanyBoardAdapter
-from getajob.adapters.details import fetch_detail
+from getajob.adapters.details import Detail, fetch_detail, naukri_detail
 from getajob.adapters.jobspy_boards import JobSpyAdapter
 from getajob.config import Settings
 from getajob.core.db import make_engine, make_session_factory
 from getajob.core.jobs.models import Job, JobPosting, SourceRun, utcnow
-from getajob.core.jobs.store import close_missing, save_jobs
+from getajob.core.jobs.store import close_missing, save_jobs, tokens
 from getajob.core.match.fit import evaluate, plausible
 from getajob.core.search.schema import JobSearch
 
@@ -30,6 +30,8 @@ log = logging.getLogger("getajob.discovery")
 COOLDOWN = timedelta(seconds=60)  # doubles with every consecutive block
 MAX_COOLDOWN = timedelta(hours=24)
 RETRY_DETAILS = timedelta(days=7)
+RECHECK_AFTER = timedelta(hours=20)
+SAME_SEARCH = timedelta(minutes=30)  # requests closer together than this are one search
 _COMPANY_SOURCES = {"greenhouse", "lever"}
 
 
@@ -56,6 +58,27 @@ def cooldown_until(session: Session, source: str) -> datetime | None:
 def _pages(source: str) -> str:
     """Job pages are limited separately from searches, so they get their own cooldown."""
     return f"{source}:pages"
+
+
+def last_search_start(session: Session) -> datetime | None:
+    """When the latest search began, or None if there was none before it to compare with."""
+    times = session.scalars(
+        select(SourceRun.finished_at)
+        .where(SourceRun.status == "ok", ~SourceRun.source.endswith(_pages("")))
+        .order_by(SourceRun.finished_at.desc())
+    )
+    start = None
+    for time_ in times:
+        if start and start - time_ > SAME_SEARCH:
+            return (start - timedelta(minutes=1)).replace(tzinfo=UTC)
+        start = time_
+    return None
+
+
+def _read(posting: JobPosting, proxy: str) -> Detail:
+    if posting.source == "naukri":
+        return naukri_detail(posting.external_id, proxy)
+    return fetch_detail(posting.url, proxy)
 
 
 def _least_recent_first(session: Session, tasks: list[Task]) -> list[Task]:
@@ -127,17 +150,29 @@ def _fetch_details(
     stats: dict[str, int] = defaultdict(int)
     blocked: set[str] = set()
     proxies = settings.jobspy.proxies or ["localhost"]
-    for i, job in enumerate(wanted[: settings.discovery.max_details]):
-        posting = job.postings[0]
-        pages = _pages(posting.source)
-        if posting.source in blocked or cooldown_until(session, pages):
+    tried = 0
+    for job in wanted:
+        if tried >= settings.discovery.max_details:
+            break
+        # A blocked source must not use up the attempts of the others.
+        usable = (
+            p
+            for p in job.postings
+            if not p.closed_at
+            and p.source not in blocked
+            and not cooldown_until(session, _pages(p.source))
+        )
+        posting = next(usable, None)
+        if posting is None:
             continue
+        pages = _pages(posting.source)
         # Pause before each request, the first included: a search may have just finished.
         pause = settings.delay_for(posting.source)
         if time.monotonic() + pause > deadline:
             break
         time.sleep(pause)
-        detail = fetch_detail(posting.url, proxies[i % len(proxies)])
+        detail = _read(posting, proxies[tried % len(proxies)])
+        tried += 1
         if not detail.blocked:
             job.details_tried_at = utcnow()
         if detail.description:
@@ -272,27 +307,80 @@ def _run(
     return new
 
 
-def _visit(session: Session, settings: Settings, job: Job) -> str:
-    """Open the job's pages until one answers. Returns open, closed or unknown."""
+def _visit(session: Session, settings: Settings, job: Job, pause: bool = False) -> str:
+    """Look for proof that a job is open or closed. Returns open, closed or unknown.
+
+    The employer's own page decides, so it is asked first; then each place that advertises it.
+    """
     outcome = "unknown"
     proxies = settings.jobspy.proxies or ["localhost"]
-    for i, posting in enumerate(job.postings):
+    live = [p for p in job.postings if p.closed_at is None]
+    employer = dict.fromkeys(
+        p.apply_url for p in live if (p.apply_url or "").startswith(("http://", "https://"))
+    )
+    for i, url in enumerate(employer):
+        if pause:
+            time.sleep(1)
+        detail = fetch_detail(url, proxies[i % len(proxies)], public_only=True)
+        if detail.closed:
+            for posting in live:
+                posting.closed_at = utcnow()
+            outcome = "closed"
+            break
+        named = set(tokens(job.title))
+        if detail.description or (named and named <= set(tokens(detail.page_title))):
+            job.description = job.description or detail.description
+            outcome = "open"
+            break
+    for i, posting in enumerate(live if outcome == "unknown" else []):
         pages = _pages(posting.source)
-        if posting.closed_at or cooldown_until(session, pages):
+        if cooldown_until(session, pages):
             continue
-        detail = fetch_detail(posting.url, proxies[i % len(proxies)])
+        if pause:
+            time.sleep(settings.delay_for(posting.source))
+        detail = _read(posting, proxies[i % len(proxies)])
         if detail.blocked:
             _record(session, pages, pages, detail, 0, 0)
         if detail.closed:
             posting.closed_at = utcnow()
-            outcome = "closed"
         elif detail.description:
             job.description = job.description or detail.description
             posting.last_seen = utcnow()
             outcome = "open"
             break
+    if live and all(p.closed_at for p in live):
+        outcome = "closed"
+    job.checked_at, job.check_result = utcnow(), outcome
     session.commit()
     return outcome
+
+
+def recheck(settings: Settings, job_ids: list[int]) -> dict[str, int]:
+    """Check whether these jobs are still open, those checked longest ago first."""
+    counts = {"open": 0, "closed": 0, "unknown": 0}
+    engine = make_engine(settings)
+    deadline = time.monotonic() + settings.discovery.max_seconds * 2 / 3
+    try:
+        with make_session_factory(engine)() as session:
+            found = {j.id: j for j in session.scalars(select(Job).where(Job.id.in_(job_ids)))}
+            jobs = [found[i] for i in job_ids if i in found]
+            old = utcnow() - RECHECK_AFTER
+
+            def known(job: Job) -> bool:
+                """Checked lately, or just seen in a search. A closed job seen again is not."""
+                times = [job.checked_at, *(p.last_seen for p in job.postings if not p.closed_at)]
+                recent = any(t and t.replace(tzinfo=UTC) >= old for t in times)
+                return recent and job.check_result != "closed"
+
+            due = [j for j in jobs if not known(j)]
+            due.sort(key=lambda j: j.checked_at.timestamp() if j.checked_at else 0)
+            for job in due:
+                if time.monotonic() > deadline:
+                    break
+                counts[_visit(session, settings, job, pause=True)] += 1
+    finally:
+        engine.dispose()
+    return counts
 
 
 def get_job(settings: Settings, job_id: int) -> tuple[Job, list[JobPosting]] | None:
@@ -318,11 +406,6 @@ def check_open(settings: Settings, job_id: int) -> str:
             job = session.get(Job, job_id)
             if job is None:
                 return "unknown"
-            outcome = _visit(session, settings, job)
-            return (
-                "closed"
-                if all(p.closed_at for p in job.postings)
-                else outcome.replace("closed", "unknown")
-            )
+            return _visit(session, settings, job)
     finally:
         engine.dispose()

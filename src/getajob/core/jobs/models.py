@@ -45,6 +45,9 @@ class Job(Base):
     first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     details_tried_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The last look at whether it is still open: open, closed or unknown.
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    check_result: Mapped[str | None] = mapped_column(String(8))
 
     postings: Mapped[list[JobPosting]] = relationship(back_populates="job", lazy="selectin")
 
@@ -115,7 +118,7 @@ class QuickReadRow(Base):
 
 
 class DraftRow(Base):
-    """Claude's checked draft for one application, and what the user approved."""
+    """Claude's checked draft for one application, and the user's changes to it."""
 
     __tablename__ = "application_drafts"
 

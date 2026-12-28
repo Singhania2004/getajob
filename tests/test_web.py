@@ -1,10 +1,12 @@
+from datetime import timedelta
+
 import pytest
 from sqlalchemy import select
 from starlette.testclient import TestClient
 
 from getajob.core import shortlist
 from getajob.core.db import migrate
-from getajob.core.jobs.models import JobPosting, SourceRun
+from getajob.core.jobs.models import Job, JobPosting, SourceRun, utcnow
 from getajob.web import app as web
 from test_shortlist import raw, read, ready, review, store  # noqa: F401
 
@@ -108,3 +110,16 @@ def test_filters_are_applied_and_remembered(client, ready):  # noqa: F811
     assert "Hospital 2" in client.get("/?view=waiting").text
     odd = {"view": "all", "f": "1", "where": "<b>x", "days": "abc", "mode": "x"}
     assert "<b>x" not in client.get("/", params=odd).text
+
+
+def test_new_jobs_are_labelled_and_can_be_filtered(client, ready, monkeypatch):  # noqa: F811
+    old, _ = store(ready, raw("1"), raw("2"))
+    since = utcnow() - timedelta(hours=1)
+    with shortlist.open_session(ready) as session:
+        session.get(Job, old).first_seen = since - timedelta(days=2)
+        session.commit()
+    monkeypatch.setattr(shortlist, "last_search_start", lambda _s: since)
+    page = client.get("/?view=waiting").text
+    assert page.count('class="tag new"') == 1
+    page = client.get("/?view=waiting&f=1&new=1").text
+    assert "Hospital 2" in page and "Hospital 1" not in page
