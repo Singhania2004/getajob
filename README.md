@@ -33,7 +33,7 @@ In `config.toml`, delete the example `github_username` and `portfolio_url` lines
 1. **Profile:** add your resume, and GitHub or portfolio if you have them. Choose *Build my profile*, then correct anything that is wrong.
 2. **What I want:** describe the job in your own words and answer what is still open.
 3. **Find new jobs**, then **Review new jobs**.
-4. Open a job you like and choose **Make my resume**. Check the files, then apply on the employer's site.
+4. Choose **Make my resume** on a job you like. Check the files, then apply on the employer's site.
 
 ## Everyday use
 
@@ -41,13 +41,13 @@ In `config.toml`, delete the example `github_username` and `portfolio_url` lines
 uv run getajob open
 ```
 
-This opens a private page on your computer with the jobs worth your time, why each one fits or doesn't, and a button to the application.
+This opens a private page on your computer with the jobs worth your time, why each one fits or doesn't, and buttons to make a resume and to apply. **Today** always shows the next step if something is missing. A running task shows its progress at the bottom, and its result when it ends.
 
 1. Choose **Find new jobs** (at most once an hour; it takes about three minutes). New jobs join the old ones, labelled **New**.
 2. Optional: `uv run getajob descriptions` fetches a few missing job descriptions, the places you want most first. Once or twice a day is enough.
 3. Choose **Review new jobs**. A cheap model reads them all, then a stronger one reviews the best in full. You can stop it at any time; what is finished is kept.
-4. On **Today**: open the application, save it, or say *Not for me* and why, which improves the order.
-5. Open a job and choose **Make my resume**, then check the files it makes.
+4. On **Today**: open the advert with **Apply**, save the job, or say *Not for me* and why, which improves the order.
+5. Choose **Make my resume** on a job, then check the files. **Resumes** lists all you have made.
 6. **Applied** reminds you to follow up after a week.
 
 Nothing is ever submitted for you.
@@ -93,38 +93,38 @@ Everything on the page also works as a chat, on the same data. Say *"build my pr
 
 ## Your profile
 
-1. Put your resume (PDF or DOCX) in `resume/`, and set `github_username` and `portfolio_url` in `config.toml`.
-2. Ask Claude to *"build my profile"*, or run the server's `build_profile` prompt. Claude reads the sources with `ingest_resume`, `ingest_github` and `ingest_portfolio`, then calls `save_profile`.
-3. Correct anything you like in `data/profile.yaml`, then run `uv run getajob profile check`.
+On **Profile**, add your resume (PDF or Word) and links, choose *Build my profile*, then open any entry to correct it. You can also edit `data/profile.yaml` and run `uv run getajob profile check`. In a chat, say *"build my profile"*; the resume is then read from `resume/` and the links from `config.toml`.
 
-`save_profile` verifies every new or changed item before writing anything:
+Every new or changed item from the AI is verified before anything is saved:
 
 - its evidence quotes must exist in the ingested text;
 - names, titles, dates and technologies must appear in those quotes;
 - so must any number or proper noun in the free text.
 
-It cannot tell whether ordinary words overstate a quote ("led" instead of "helped with"), so read what Claude saves. Facts you tell Claude in chat are stored with source `user` and listed in the result as `user_stated`.
+It cannot tell whether ordinary words overstate a quote ("led" instead of "helped with"), so read what the AI saves. Facts you tell it yourself are stored with source `user` and listed in the result as `user_stated`.
 
 **When your sources disagree,** the server decides by a fixed rule and records it in the profile. What you say wins, then your resume (change this with `profile.primary_source`). If neither covers it, the disputed detail is left out; a required name or title falls back to the next source.
 
-Your own edits to `profile.yaml` are trusted without evidence. Every version is kept in the database, and item IDs are never reused.
+Your own edits, on the page or in `profile.yaml`, are trusted without evidence. Every version is kept in the database, and item IDs are never reused.
 
 `uv run getajob profile ingest` refreshes the source text without Claude. GitHub allows 60 requests an hour without a token; set the `GITHUB_TOKEN` environment variable to raise that.
 
 ## Saying what job you want
 
-Tell Claude in your own words, for example *"part-time museum work near Porto, no weekends"*, or run the `define_search` prompt. Claude saves it as a structured search, and the server returns only the gaps worth asking about:
+On **What I want**, write it in your own words, for example *"part-time museum work near Porto, no weekends"* (or say it in a chat). The AI turns it into a structured search, and you are asked only about the gaps that matter:
 
 - **Asked if missing**, because they decide which jobs are fetched: type of work, where and how you can work, and level.
 - **Offered once, optional**, because they only improve ranking: pay, dealbreakers, companies, industries, skills, start date, work permit.
 
-"I don't mind" is a valid answer. Each preference is either a *must* (hides jobs) or a *prefer* (ranks them). Anything Claude infers from your profile is marked as assumed, shown to you, and can never hide a job.
+"I don't mind" is a valid answer. Each preference is either a *must* (hides jobs) or a *prefer* (ranks them). Anything the AI infers is marked as assumed, shown to you, and can never hide a job.
 
-You can keep several searches, pause them, and edit them in `data/searches.yaml`. `uv run getajob searches` lists and validates them.
+*"Leeds or remote"* searches both, and *"only remote"* leaves the city out.
+
+You can keep several searches and change or pause them on the same page, or in `data/searches.yaml`. `uv run getajob searches` lists and validates them.
 
 ## Finding jobs
 
-Ask Claude to *"find new jobs"*, or run it yourself:
+Choose **Find new jobs** on the page, or use the terminal:
 
 ```powershell
 uv run getajob discover                      # all active searches
@@ -133,12 +133,13 @@ uv run getajob jobs --search <search-id>     # list what is stored
 ```
 
 - **Job boards** come from [JobSpy](https://github.com/speedyapply/JobSpy), used as a library; no separate JobSpy MCP server is needed. Boards are chosen by the country in your search, so write locations as "City, Country".
+- **Unrelated jobs** still turn up, because some boards search the whole advert: *"AI Intern"* also finds a marketing intern at an AI company. The quick read puts them under *Weak match*.
 - **Company pages** on Greenhouse and Lever are read directly. Copy `companies.example.toml` to `companies.toml` and add companies.
 - **Duplicates** are merged when company, title, and description or city agree. If in doubt they stay separate.
 - **Closed jobs** disappear once they leave a company's page, or after 30 days without being seen on a board. After each search, the jobs on **Today** that it did not see are also checked, employer's page first, and closed ones removed. Indeed and Glassdoor do not let programs open their job pages, so many cards say *Could not confirm it is still open*.
 - **New** marks jobs first found by the latest search. Tick *New since last search* under **Filter** to see only those; look under **Waiting** too, because **Today** needs a review first.
 
-**Limits.** Each run makes a few spaced-out requests per source and continues with the remaining queries next time. A source that blocks us (HTTP 429 or 403) stops at once and rests for a minute, doubling each time, up to a day. Other sources carry on. LinkedIn limits job pages more tightly than searches, so its descriptions can arrive a few runs later; until then the job is listed without one.
+**Limits.** Each run makes a few spaced-out requests per source and continues with the remaining job titles and places next time, alternating between your places, so the first search never covers everything. A source that blocks us (HTTP 429 or 403) stops at once and rests for a minute, doubling each time, up to a day. Other sources carry on. LinkedIn limits job pages more tightly than searches, so its descriptions can arrive a few runs later; until then the job is listed without one.
 
 **Proxies.** If LinkedIn blocks you often, first raise its delay in `discovery.source_delays`. Otherwise list proxies in `jobspy.proxies`; they are used in turn. Avoid free public proxies, which can read your traffic. LinkedIn's terms forbid scraping, so keep volume low, or remove it from `jobspy.sites`.
 
@@ -160,7 +161,7 @@ A pay rule can depend on place, for example *"outside Delhi only above 8 LPA"*.
 
 The checks catch invented quotes, names and numbers. They can't tell whether a rating is wise, so read the advert before you apply. "Seen on LinkedIn today" means the advert was up, not that the employer is still hiring.
 
-Company pages list every job they have, so only plausible ones are stored. After changing your searches, `uv run getajob prune` previews jobs that no longer relate to any of them; `--apply` backs up the database to `data/backups/` and removes them.
+Company pages list every job they have, so only those whose title shares a kind of work with your job titles are stored; sharing just a level, such as "intern", is not enough. After changing your searches, `uv run getajob prune` previews jobs that no longer relate to any of them; `--apply` backs up the database to `data/backups/` and removes them.
 
 ## Applying
 

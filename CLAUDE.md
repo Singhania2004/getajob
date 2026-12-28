@@ -10,6 +10,7 @@ uv run ruff check . ; uv run ruff format .
 uv run getajob init        # create or upgrade the DB schema
 uv run getajob discover    # LIVE requests to job sites; use sparingly, never in a loop
 uv run getajob open        # the user's page, 127.0.0.1:8765
+uv run getajob reset       # start over: moves the user's data to data/backups/; ONLY if they ask
 uv run getajob prune       # preview unrelated jobs; --apply backs up, then removes
 ```
 - Add dependencies with `uv add` (`--dev` for tools), never pip.
@@ -20,7 +21,7 @@ uv run getajob prune       # preview unrelated jobs; --apply backs up, then remo
 - **Nothing is hardcoded to one person.** No country, currency, industry, role or career stage in code, defaults, prompts or example config; those come from the profile, searches or `config.toml`. Test with candidates from varied fields.
 - **Never apply to jobs automatically.** The user reviews and approves everything.
 - **Settle data problems with a safe, recorded default,** not by asking the user (pattern: `core/profile/conflicts.py`).
-- **Job wishes are free text first.** Claude structures them with `save_search`; ask only about the gaps `core/search/questions.py` returns. `null` means not discussed, empty `values` means no preference.
+- **Job wishes are free text first.** Claude structures them with `save_search`; ask only about the gaps `core/search/questions.py` returns. `null` means not discussed, empty `values` means no preference. "A city or remote" means both are searched.
 - **Only what the user stated can hide a job** (`must`, `blockers`). Clear mismatches of place or level go to `ruled_out`, smaller doubts to `against`; a title alone never rejects; what an advert omits goes to `unknown` and is shown, never guessed.
 - **Store only what a source says.** Unknown stays null. Merge duplicates only when sure: a duplicate is better than a hidden job.
 
