@@ -11,14 +11,13 @@ import socket
 import threading
 import webbrowser
 from collections import Counter
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, get_args
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import uvicorn
 from jinja2 import Environment, FileSystemLoader
-from sqlalchemy import func, select
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
@@ -43,10 +42,10 @@ from getajob.core import shortlist, tracker
 from getajob.core.apply import service as applying
 from getajob.core.apply.render import page_image
 from getajob.core.filters import JobFilter, place_choices
-from getajob.core.jobs import service
+from getajob.core.jobs import runs, service
 from getajob.core.jobs.discovery import check_open
 from getajob.core.jobs.listing import summary
-from getajob.core.jobs.models import Job, SourceRun
+from getajob.core.jobs.models import Job
 from getajob.core.jobs.store import tokens
 from getajob.core.match.fit import wishes
 from getajob.core.match.mode import maybe_remote
@@ -61,7 +60,6 @@ log = logging.getLogger("getajob.web")
 
 HERE = Path(__file__).parent
 PER_PAGE = 30
-SEARCH_GAP = timedelta(hours=1)  # keeps repeated clicks from hammering the job boards
 VIEWS = {
     "today": "Today",
     "waiting": "Waiting",
@@ -157,6 +155,23 @@ def _card(entry: Entry, rank: int | None = None) -> dict[str, Any]:
     }
 
 
+def _last_search(settings: Settings) -> str:
+    """'Last search: today at 09:02, 12 new jobs. These sites refused: LinkedIn.'"""
+    if (run := runs.last(settings)) is None:
+        return ""
+    when = datetime.fromisoformat(run["at"]).astimezone()
+    days = (date.today() - when.date()).days
+    day = {0: "today", 1: "yesterday"}.get(days, f"{days} days ago")
+    text = f"Last search: {day} at {when:%H:%M}, "
+    if run["problem"]:
+        return f"{text}without success. {run['problem']}"
+    text += f"{run['new']} new job{'' if run['new'] == 1 else 's'}."
+    if names := run["refused"]:
+        more = f" and {run['refused_more']} more" if run["refused_more"] else ""
+        text += f" These sites refused: {', '.join(names)}{more}."
+    return text
+
+
 def _filters(request: Request) -> tuple[JobFilter, str]:
     """From the form, else remembered from last time. Unknown values are ignored."""
     raw = request.url.query if "f" in request.query_params else request.cookies.get(COOKIE, "")
@@ -193,9 +208,9 @@ class Discovery:
         return self.lock.locked()
 
     def start(self) -> str:
-        with shortlist.open_session(self.settings) as session:
-            last = session.scalar(select(func.max(SourceRun.finished_at)))
-        if last and datetime.now(UTC) - last.replace(tzinfo=UTC) < SEARCH_GAP:
+        if runs.is_running(self.settings):
+            return "A search is already running."
+        if runs.searched_lately(self.settings):
             return "Already searched within the last hour. Job boards block frequent requests."
         if not self.lock.acquire(blocking=False):
             return "A search is already running."
@@ -322,6 +337,8 @@ def create_app(settings: Settings) -> Starlette:
                 },
                 worth=sum(e.for_today for e in entries),
                 stored=len(everything),
+                last_search=_last_search(settings),
+                daily_problem=runs.failing(settings),
                 due=sum(_card(e)["due"] for e in everything if e.app),
                 quality=quality,
             )

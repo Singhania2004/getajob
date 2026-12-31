@@ -52,6 +52,22 @@ This opens a private page on your computer with the jobs worth your time, why ea
 
 Nothing is ever submitted for you.
 
+### Searching every day by itself
+
+On Windows, turn on **Search every day** at the bottom of **What I want**, or run:
+
+```powershell
+uv run getajob schedule on --at 09:00
+uv run getajob schedule          # is it on?
+uv run getajob schedule off      # removes the Windows task
+```
+
+- The Task Scheduler starts it, so getajob can be closed. If the computer was off or asleep at that time, the search runs when you are back; it never wakes the computer.
+- It takes up to about 15 minutes, because it leaves time for sites that must be asked slowly, such as LinkedIn. If a site refuses, it is left alone until the next day.
+- A notification tells you how many new jobs passed your filters. The AI is never used: choose **Review new jobs** when you want them read.
+- **Today** shows how the last search went, and warns you if none has worked for 3 days.
+- If you move the getajob folder, turn it off and on again. On other systems, let cron run `getajob daily`.
+
 **What leaves your computer.** Your files and database stay local. When you press a button that needs the AI, it is sent your resume text (to build the profile) or your profile without email, phone and links (for everything else), plus the adverts. It has no access to your files, terminal or the web. Job sites receive only the search terms and page requests.
 
 **Starting over.** Close the page, then run `uv run getajob reset`. It moves your profile, searches, jobs and applications into a folder under `data/backups/` and leaves the app empty. To go back, close the page and move those files back into `data/`. To erase them for good, delete that folder.
@@ -215,6 +231,7 @@ src/getajob/
   core/apply/       application drafts: checks, page layout, PDF and Word files
   core/match/       places, level, fit, text similarity, quick-read and review checks
   core/shortlist.py what to show today, review queue, clean-up
+  core/schedule.py  the daily search in Windows' Task Scheduler, and its notification
   core/tracker.py   decisions, applications, follow-ups
   adapters/         job sources: JobSpy boards, company boards, employers' career sites, job page details
   ai/               asks the AI for the page's buttons; guidance shared with the MCP tools
@@ -235,4 +252,4 @@ tests/
 4. Help with applying (resume and cover letter that cite your profile, referral messages, interview prep) ✅
 5. Everything on the web page, with Claude Code in the background ✅
 6. Other AI services by API key: Groq, Gemini, Ollama, any OpenAI-compatible one
-7. Runs itself (daily search and digest, more company systems, an easy installer)
+7. Runs itself: daily search ✅, more company systems ✅, an easy installer

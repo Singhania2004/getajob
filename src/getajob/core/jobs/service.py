@@ -7,7 +7,7 @@ from typing import Any
 from getajob.config import Settings
 from getajob.core import shortlist
 from getajob.core.db import make_engine, make_session_factory
-from getajob.core.jobs import discovery, listing
+from getajob.core.jobs import discovery, listing, runs
 from getajob.core.search.schema import JobSearch
 from getajob.core.search.store import SearchError, load_searches
 
@@ -22,13 +22,26 @@ def _find(settings: Settings, search_id: str) -> JobSearch:
 def discover(
     settings: Settings, search_id: str | None = None, sources: list[str] | None = None
 ) -> dict[str, Any]:
-    """Run one search, or every active one."""
+    """Run one search, or every active one. Raises ``SearchBusy`` if one is running already."""
     if search_id:
         searches = [_find(settings, search_id)]
     else:
         searches = [s for s in load_searches(settings) if s.active]
     if not searches:
         raise SearchError("No active searches. Describe the job you want first (save_search).")
+    with runs.only_search(settings):
+        try:
+            report = _discover(settings, searches, sources)
+        except Exception as exc:
+            runs.record(settings, None, f"The search failed: {type(exc).__name__}.")
+            raise
+        runs.record(settings, report)
+    return report
+
+
+def _discover(
+    settings: Settings, searches: list[JobSearch], sources: list[str] | None
+) -> dict[str, Any]:
     report = discovery.discover(settings, searches, sources)
     shortlist.refresh(settings)
     today = shortlist.get_shortlist(settings)

@@ -18,7 +18,7 @@ from getajob.ai import steps
 from getajob.ai.provider import ClaudeCode
 from getajob.ai.worker import Worker
 from getajob.config import Settings, save_links
-from getajob.core import shortlist, skill_gaps
+from getajob.core import schedule, shortlist, skill_gaps
 from getajob.core.apply import service as applying
 from getajob.core.profile.ingest import IngestError, find_resume
 from getajob.core.profile.schema import (
@@ -256,6 +256,7 @@ def routes(
         return render(
             "searches.html", view="searches", here="/searches", searches=found,
             has_profile=has_profile,
+            can_schedule=schedule.available(), daily_at=schedule.status(),
             message=request.query_params.get("message", ""),
         )  # fmt: skip
 
@@ -303,6 +304,18 @@ def routes(
             text = str(exc)
         except ValueError as exc:
             text = f"Not saved: {exc}"
+        return back(request, {"next": "/searches"}, text)
+
+    def daily(request: Request, form: Any) -> Any:
+        try:
+            if form.get("action") == "off":
+                schedule.turn_off(settings)
+                text = "The daily search is off."
+            else:
+                at = schedule.turn_on(settings, str(form.get("at", ""))[:10])
+                text = f"Done. New jobs are looked for every day at {at}."
+        except schedule.ScheduleError as exc:
+            text = str(exc)
         return back(request, {"next": "/searches"}, text)
 
     # --- skills to learn ---------------------------------------------------------------
@@ -369,6 +382,7 @@ def routes(
         Route("/searches", searches_page),
         post("/searches", describe),
         post("/searches/{search_id}", change_search),
+        post("/daily", daily),
         Route("/skills", skills_page),
         post("/skills", find_gaps),
         post("/ai/review", review_new),

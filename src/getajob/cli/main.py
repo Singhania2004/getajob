@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
+from enum import StrEnum
 
 import typer
 
 from getajob.config import ConfigError, get_settings
-from getajob.core import shortlist
+from getajob.core import schedule, shortlist
 from getajob.core.db import migrate
 from getajob.core.health import check_health
 from getajob.core.jobs import service as jobs
@@ -116,6 +118,46 @@ def discover(
         typer.secho(str(exc), fg=typer.colors.RED, err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(json.dumps(report, indent=2, ensure_ascii=False))
+
+
+@app.command()
+def daily() -> None:
+    """The search your computer starts by itself. Slower than `discover`; never uses the AI."""
+    settings = _settings()
+    configure_logging(settings)
+    migrate(settings)
+    from getajob.core.jobs.daily import run
+
+    result = run(settings, schedule.notify)
+    logging.getLogger("getajob.daily").info(result)
+    typer.echo(result)
+
+
+class Switch(StrEnum):
+    on = "on"
+    off = "off"
+    status = "status"
+
+
+@app.command("schedule")
+def schedule_cmd(
+    switch: Switch = typer.Argument(Switch.status),  # noqa: B008
+    at: str = typer.Option(schedule.DEFAULT_TIME, help="Time of day, for example 09:00."),
+) -> None:
+    """Turn the daily search on or off, or see whether it is on."""
+    settings = _settings()
+    configure_logging(settings)
+    migrate(settings)
+    try:
+        if switch is Switch.on:
+            schedule.turn_on(settings, at)
+        elif switch is Switch.off:
+            schedule.turn_off(settings)
+    except schedule.ScheduleError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+    now = schedule.status()
+    typer.echo(f"The daily search is on, at {now}." if now else "The daily search is off.")
 
 
 @app.command()

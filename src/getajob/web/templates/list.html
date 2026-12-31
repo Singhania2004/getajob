@@ -30,6 +30,9 @@
 {% set starting = view == "today" and not cards and not worth and not active %}
 <h1>{{ "Let's find you a job" if starting else views[view] }}</h1>
 
+{% if view == "today" %}
+{% if daily_problem %}<p class="notice"><b>The daily search has found nothing for 3 days.</b> {{ daily_problem }} <a href="/searches#daily">Settings</a></p>{% endif %}
+{% if last_search %}<p class="muted">{{ last_search }}</p>{% endif %}{% endif %}
 {% if has_search and stored %}
 <details class="filters" {% if active %}open{% endif %}>
   <summary>Filter{% if active %}: on, {{ hidden }} jobs hidden{% endif %}</summary>

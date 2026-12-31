@@ -45,5 +45,15 @@
     <div class="actions"><button class="primary" {% if ai_state.running %}disabled{% endif %}>Save</button></div>
   </form>
 </section>
-{% if searches %}<form method="post" action="/search"><p>Ready? <button {% if searching %}disabled{% endif %}>Find new jobs</button></p></form>{% endif %}
+{% if searches %}<section class="job" id="daily">
+  <h2>Search every day</h2>
+  {% if not can_schedule %}<p class="muted">On Windows, getajob can search by itself every day. Elsewhere, let your system run <code>getajob daily</code>.</p>
+  {% else %}<p class="muted">Your computer looks for new jobs once a day, even when getajob is closed, and tells you when there is something to review. If it was off at that time, it searches when you are back. This never uses the AI.</p>
+  <form method="post" action="/daily" class="actions">
+    <label>At <input type="time" name="at" value="{{ daily_at or '09:00' }}" required></label>
+    <button name="action" value="on" {% if not daily_at %}class="primary"{% endif %}>{{ "Change the time" if daily_at else "Turn on" }}</button>
+    {% if daily_at %}<button name="action" value="off" class="quiet">Turn off</button><span class="tag apply">On, every day at {{ daily_at }}</span>{% endif %}
+  </form>{% endif %}
+</section>
+<form method="post" action="/search"><p>Ready? <button {% if searching %}disabled{% endif %}>Find new jobs</button></p></form>{% endif %}
 {% endblock %}

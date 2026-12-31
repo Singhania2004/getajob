@@ -326,6 +326,8 @@ def _run(
             row["queries"] += 1
             row["found"] += len(result.jobs)
             row["new"] += len(added)
+            if result.blocked:
+                row["blocked"] = True
             if result.error:
                 row.setdefault("errors", []).append(result.error)
                 log.warning("%s: %s", task.key, result.error)
