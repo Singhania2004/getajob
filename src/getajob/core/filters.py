@@ -64,7 +64,8 @@ def place_choices(searches: list[JobSearch]) -> list[tuple[str, str]]:
     """(value, label) pairs from the places in the user's own searches."""
     choices = [(REMOTE, "Remote")]
     covered: list[str] = []
-    for place in dict.fromkeys(p for s in searches if s.locations for p in s.locations.values):
+    wide = [s.everywhere() for s in searches]
+    for place in dict.fromkeys(p for s in wide if s.locations for p in s.locations.values):
         parsed = parse_place(place)
         name = place.split(",")[0].strip()
         if not (parsed.cities or parsed.regions):

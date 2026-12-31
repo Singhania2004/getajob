@@ -1,9 +1,9 @@
 """Check one job against one search and the profile, without an LLM.
 
 ``blockers`` come only from what the user stated as a rule. ``ruled_out`` are clear mismatches of
-place or level: the job is not read further, but can still be found with its reason. ``against``
-are smaller doubts and ``unknown`` lists what the posting does not say; neither rules a job out.
-A different title never does either, because titles vary too much.
+place, level or field: the job is not read further, but can still be found with its reason.
+``against`` are smaller doubts and ``unknown`` lists what the posting does not say; neither rules a
+job out. A different title alone never does either, because titles vary too much.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ _WEIGHTS = {"title": 35, "skills": 25, "similarity": 15, "location": 15, "freshn
 # Used when the posting does not say: missing facts must not lift a job above a well-described one.
 _UNSAID = {"skills": 0.35, "similarity": 0.4, "freshness": 0.4}
 OLD_AFTER_DAYS = 45
+ENOUGH_SKILLS = 3  # an advert naming this many of the user's skills is never "different work"
 
 
 @dataclass
@@ -112,14 +113,60 @@ def _same_field(title: str, roles: list[str]) -> bool:
     return False
 
 
+_INTERN = re.compile(r"\bintern(?:s|ship|ships)?\b", re.I)
+
+
+def is_internship(title: str) -> bool:
+    return bool(_INTERN.search(title))
+
+
+def for_job(search: JobSearch, title: str, types: list[str]) -> JobSearch:
+    """The search with the places that hold for this job. Boards often file interns as full-time."""
+    return search.for_types(["internship"] if is_internship(title) else types)
+
+
+@lru_cache(maxsize=64)
+def _subjects(roles: tuple[str, ...]) -> frozenset[str]:
+    """What an advert for this work would mention: "AI", "machine learning", "data scientist"."""
+    names = [[w for w in tokens(r) if w not in LEVEL_WORDS] for r in roles]
+    fields = [[w for w in name if w not in _ANY_FIELD] for name in names]
+    phrases = {w for f in fields if len(f) > 1 for w in f}
+    found = set()
+    for role, name, words in zip(roles, names, fields, strict=True):
+        # "Data" alone says nothing if the user also wrote "data science", but "AI" does.
+        vague = len(words) == 1 and len(words[0]) > 3 and words[0] in phrases
+        found.add(" ".join(name if vague or not words else words))
+        if words and words == tokens(role):
+            found.add(words[-1])  # a "staff nurse" is a nurse
+    return frozenset(found)
+
+
+@lru_cache(maxsize=4096)
+def _mentions(roles: tuple[str, ...], description: str) -> bool:
+    text = f" {' '.join(tokens(description))} "
+    # A role that is only a level, such as "Intern", accepts any kind of work.
+    return any(not s or f" {s} " in text or f" {s}s " in text for s in _subjects(roles))
+
+
+def related(title: str, description: str, roles: list[str]) -> bool:
+    return _same_field(title, roles) or _mentions(tuple(roles), description)
+
+
+def plausible_title(title: str, roles: list[str]) -> bool:
+    return title_match(title, roles) >= 0.5 and _same_field(title, roles)
+
+
 def plausible(
-    title: str, locations: list[str], work_mode: str | None, searches: list[JobSearch]
+    title: str,
+    locations: list[str],
+    work_mode: str | None,
+    searches: list[JobSearch],
+    types: list[str] | None = None,
 ) -> bool:
     """Worth storing at all? Used for company boards, which list every job they have."""
     return any(
-        title_match(title, s.roles) >= 0.5
-        and _same_field(title, s.roles)
-        and location_fit(locations, work_mode, s).status != "elsewhere"
+        plausible_title(title, s.roles)
+        and location_fit(locations, work_mode, for_job(s, title, types or [])).status != "elsewhere"
         for s in searches
     )
 
@@ -214,6 +261,7 @@ def evaluate(
     today: date | None = None,
 ) -> Fit:
     title = title_match(job.title, search.roles)
+    search = for_job(search, job.title, job.employment_types)
     place = location_fit(job.locations, work_mode(job), search)
     level = level_fit(search, job.title, job.experience, job.description)
     fit = Fit(0, title, place, level)
@@ -243,6 +291,12 @@ def evaluate(
         fit.unknown.append(f"posted {age.days} days ago; may be filled")
 
     fit.skills = matched_skills(skills, f"{job.title}\n{job.description or ''}")
+    if (
+        job.description
+        and len(fit.skills) < ENOUGH_SKILLS
+        and not related(job.title, job.description, search.roles)
+    ):
+        fit.ruled_out.append("different work: the advert never mentions your field")
     parts: dict[str, float | None] = {
         "title": title,
         "skills": min(1.0, len(fit.skills) / 6) if job.description else None,

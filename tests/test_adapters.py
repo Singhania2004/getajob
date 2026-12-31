@@ -327,3 +327,20 @@ def test_naukri_details_survive_a_change_in_jobspy(monkeypatch):
 
     monkeypatch.setattr(details, "_naukri_reply", broken)
     assert details.naukri_detail("nk-1").error == "ImportError"
+
+
+def test_internships_are_searched_only_in_their_own_places(settings):
+    settings.jobspy.sites = ["glassdoor", "linkedin"]
+    wish = search(
+        roles=["Chef", "Chef Intern"],
+        locations=places("Lyon, France"),
+        places_by_type=[{"types": ["internship"], "values": ["Paris, France"]}],
+    )
+    tasks, _ = JobSpyAdapter(settings).tasks([wish])
+    asked = {(t.source, t.params["term"], t.params["location"]) for t in tasks}
+    assert {x[1:] for x in asked if x[0] == "glassdoor"} == {
+        ("Chef", "Lyon, France"),
+        ("Chef Intern", "Paris, France"),
+    }
+    # One LinkedIn query names every role, so it is asked in the places of both.
+    assert {x[2] for x in asked if x[0] == "linkedin"} == {"Lyon, France", "Paris, France"}

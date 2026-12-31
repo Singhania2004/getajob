@@ -8,7 +8,8 @@ from typing import Any
 
 from getajob.adapters.base import FetchResult, RawJob, Task, employment_types
 from getajob.config import Settings
-from getajob.core.match.fit import LEVEL_WORDS
+from getajob.core.match.fit import LEVEL_WORDS, is_internship
+from getajob.core.match.level import title_level
 from getajob.core.match.places import neighbour
 from getajob.core.search.schema import JobSearch
 
@@ -93,34 +94,28 @@ class JobSpyAdapter:
         tasks: dict[str, Task] = {}
         notes: dict[str, None] = {}
         for search in searches:
-            places = [(x, remote, country_of(x)) for x, remote in self._places(search)]
             for site in self.config.sites:
-                covered = []
-                for location, remote, country in places:
-                    if site in _NEEDS_COUNTRY and country is None:
-                        where = (
-                            f"{location!r} names no known country" if location else "no location"
-                        )
-                        notes[f"{site} skipped for {search.id!r}: {where}."] = None
-                    elif country in _COVERAGE.get(site, {country}):
-                        covered.append((location, remote and site not in _IGNORES_REMOTE, country))
-                if site == "indeed":
-                    covered += [
-                        (town, False, country)
-                        for location, remote, country in covered
-                        if location and not remote and (town := neighbour(location))
-                    ]
-                # One run makes only a few of these queries, so alternate between the places.
-                terms = combined_terms(site, search) if site in _COMBINES else search.roles
                 if site in _COMBINES:
                     # Few enough to pair every query with every place, the junior ones first.
+                    terms = combined_terms(site, search)
+                    covered = self._covered(site, search.everywhere(), notes)
                     pairs = [(term, place) for term in terms for place in covered]
                 else:
-                    pairs = [
-                        (term, covered[(n + shift) % len(covered)])
-                        for shift in range(len(covered))
-                        for n, term in enumerate(terms)
-                    ]
+                    pairs = []
+                    interns = [r for r in search.roles if is_internship(r)]
+                    others = [r for r in search.roles if r not in interns]
+                    elsewhere = search.for_types(["internship"])
+                    groups = [(search, search.roles)]
+                    if elsewhere is not search:
+                        groups = [(search, others), (elsewhere, interns)]
+                    for wish, terms in groups:
+                        covered = self._covered(site, wish, notes)
+                        # One run makes only a few of these queries: alternate between places.
+                        pairs += [
+                            (term, covered[(n + shift) % len(covered)])
+                            for shift in range(len(covered))
+                            for n, term in enumerate(terms)
+                        ]
                 for term, (location, flag, country) in pairs:
                     # A combined query is long, so its key names it: which one, of which search.
                     label = f"{search.id}:{terms.index(term)}" if site in _COMBINES else term
@@ -128,8 +123,30 @@ class JobSpyAdapter:
                     key = "|".join(parts).casefold()
                     params = {"term": term, "location": location, "country": country}
                     params["remote"] = flag
+                    if site not in _COMBINES:
+                        params["internship"] = title_level(term, []) == "student"
                     tasks.setdefault(key, Task(site, key, params, search.id))
         return list(tasks.values()), list(notes)
+
+    def _covered(
+        self, site: str, search: JobSearch, notes: dict[str, None]
+    ) -> list[tuple[str | None, bool, str | None]]:
+        """The search's places this board lists jobs in, as (location, remote, country)."""
+        covered = []
+        for location, remote in self._places(search):
+            country = country_of(location)
+            if site in _NEEDS_COUNTRY and country is None:
+                where = f"{location!r} names no known country" if location else "no location"
+                notes[f"{site} skipped for {search.id!r}: {where}."] = None
+            elif country in _COVERAGE.get(site, {country}):
+                covered.append((location, remote and site not in _IGNORES_REMOTE, country))
+        if site == "indeed":
+            covered += [
+                (town, False, country)
+                for location, remote, country in covered
+                if location and not remote and (town := neighbour(location))
+            ]
+        return covered
 
     @staticmethod
     def _places(search: JobSearch) -> list[tuple[str | None, bool]]:

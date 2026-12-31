@@ -91,17 +91,19 @@ def test_rules_drop_only_clear_mismatches(ready):
         raw("1"),
         raw("2", title="Senior Staff Nurse"),
         raw("3", locations=["Paris, France"]),
-        raw("4", title="Porter"),
+        raw("4", title="Porter"),  # nothing in it is about nursing
         raw("5", description=None),
+        raw("6", title="Porter", description=ADVERT + " You will help our nurses."),
     )
     found = shortlist.get_shortlist(ready)
     assert found["jobs"] == []  # nothing has been read yet
     p = found["progress"]
-    assert (p["to_read"], p["ruled_out"], p["no_description"]) == (2, 2, 1)
+    assert (p["to_read"], p["ruled_out"], p["no_description"]) == (2, 3, 1)
 
 
 def test_three_passes(ready):
-    good, poor, other = store(ready, raw("1"), raw("2"), raw("3", title="Porter"))
+    porter = raw("3", title="Porter", description=ADVERT + " You will help our nurses.")
+    good, poor, other = store(ready, raw("1"), raw("2"), porter)
     queue = shortlist.quick_read_queue(ready, limit=2)
     assert len(queue["jobs"]) == 2 and queue["left_after_these"] == 1
     assert "Wound care" in queue["candidate"] and "asha@example.com" not in queue["candidate"]

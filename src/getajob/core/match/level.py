@@ -30,7 +30,7 @@ _TITLE_LEVELS: list[tuple[str, str]] = [
 ]
 # "Engineer III", but not "IV Therapy Nurse".
 _GRADE = re.compile(r"(?<=\w )(II|III|IV)(?=\s*(?:$|[-–,(:/|]))")
-_NUMBER = r"(\d{1,2})(?:\s*(?:\+|plus))?(?:\s*(?:-|–|to)\s*(\d{1,2}))?\s*\+?\s*"
+_NUMBER = r"(\d{1,2})(?:\s*(?:\+|plus|or more))?(?:\s*(?:-|–|to)\s*(\d{1,2}))?\s*\+?\s*"
 _YEAR = r"(?:years?|yrs?)\b"
 # "3+ years of ... experience" or "Experience: 3-5 years", within one sentence.
 _DEMANDS = [
@@ -38,12 +38,37 @@ _DEMANDS = [
     re.compile(r"\bexperience\b[^.\n;\d]{0,40}?" + _NUMBER + _YEAR, re.I),
     # "5+ years in software engineering": the plus or range marks it as a requirement.
     re.compile(
-        r"(\d{1,2})\s*(?:\+|plus|(?:-|–|to)\s*(\d{1,2})\s*\+?)\s*"
+        r"(\d{1,2})\s*(?:\+|plus|or more|(?:-|–|to)\s*(\d{1,2})\s*\+?)\s*"
         + _YEAR
         + r"\s+(?:in|as|of|with|building|working|developing|designing|managing|leading)\b",
         re.I,
     ),
 ]
+_WORDS = [
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+]
+# "four", "four (4)": read as a number only where years follow, as in "two to four years".
+_IN_WORDS = re.compile(
+    rf"\b({'|'.join(_WORDS)})\b(?:\s*\(\d{{1,2}}\))?"
+    rf"(?=\s*(?:\+|plus|or more)?\s*(?:(?:-|–|to)\s*(?:\d{{1,2}}|{'|'.join(_WORDS)})\b"
+    r"(?:\s*\(\d{1,2}\))?\s*\+?)?\s*(?:years?|yrs?)\b)",
+    re.I,
+)
+_AT_MOST = re.compile(r"\b(?:up to|at most|maximum(?: of)?|less than|under)\s*$", re.I)
 _ABOUT_COMPANY = re.compile(r"\b(we|our|us|company|firm|team has|founded|over the)\b", re.I)
 
 
@@ -54,20 +79,28 @@ class Demand:
     quote: str
 
 
+def _digits(text: str) -> str:
+    return _IN_WORDS.sub(lambda m: str(_WORDS.index(m[1].lower()) + 1), text)
+
+
 @lru_cache(maxsize=4096)
 def years_wanted(experience: str | None, title: str, description: str | None) -> Demand | None:
     """The board's own field, else the title, else the strictest requirement in the text."""
     for text in (experience or "", title):
-        if match := re.search(_NUMBER + _YEAR, text, re.I):
+        if match := re.search(_NUMBER + _YEAR, _digits(text), re.I):
             return Demand(int(match[1]), int(match[2]) if match[2] else None, text.strip())
     demands = []
+    body = _digits(re.sub(r"[*_\\]", "", description or ""))
     for pattern in _DEMANDS:
-        for match in pattern.finditer(re.sub(r"[*_\\]", "", description or "")):
+        for match in pattern.finditer(body):
             before = match.string[max(0, match.start() - 60) : match.start()]
             before = re.split(r"[.\n;]", before)[-1]
             if int(match[1]) <= 20 and not _ABOUT_COMPANY.search(before + match[0]):
                 quote = " ".join(match[0].split())
-                demands.append(Demand(int(match[1]), int(match[2]) if match[2] else None, quote))
+                low, high = int(match[1]), int(match[2]) if match[2] else None
+                if high is None and _AT_MOST.search(match.string[: match.start(1)]):
+                    low, high = 0, low
+                demands.append(Demand(low, high, quote))
     return max(demands, key=lambda d: d.minimum, default=None)
 
 

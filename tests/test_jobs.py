@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from getajob.adapters.base import FetchResult, RawJob, Task
 from getajob.adapters.details import Detail
+from getajob.adapters.jobspy_boards import JobSpyAdapter
 from getajob.core.db import make_engine, make_session_factory, migrate
 from getajob.core.jobs import discovery
 from getajob.core.jobs.listing import list_jobs, title_match
@@ -319,3 +320,33 @@ def test_a_blocked_source_leaves_the_attempts_to_others(settings, session, monke
     session.commit()
     monkeypatch.setattr(discovery, "naukri_detail", lambda external_id, proxy=None: Detail(TEXT))
     assert discovery.fetch_descriptions(settings, [SEARCH]) == {"fetched": 1}
+
+
+def test_ruled_out_jobs_are_not_opened(settings, session, monkeypatch):
+    search = JobSearch.model_validate(SEARCH.model_dump() | {"seniority": {"values": ["entry"]}})
+    save_jobs(session, [raw("1", title="Head Staff Nurse"), raw("2", company="Other")])
+    session.commit()
+    opened = []
+
+    def answer(url, proxy=None):
+        opened.append(url)
+        return Detail(TEXT)
+
+    monkeypatch.setattr(discovery, "fetch_detail", answer)
+    assert discovery.fetch_descriptions(settings, [search]) == {"fetched": 1}
+    assert opened == ["https://x.test/2"]
+
+
+def test_every_run_asks_for_internships_and_other_jobs(settings, session):
+    roles = ["Nurse", "Carer", "Midwife", "Medic", "Nursing Intern", "Care Intern"]
+    search = JobSearch.model_validate(
+        SEARCH.model_dump() | {"roles": roles, "locations": {"values": ["Lyon, France"]}}
+    )
+    settings.jobspy.sites = ["glassdoor"]
+    tasks, _ = JobSpyAdapter(settings).tasks([search])
+    for _ in range(4):  # also once every title has had its turn
+        chosen = discovery._least_recent_first(session, tasks)[:2]
+        assert sorted(t.params["internship"] for t in chosen) == [False, True]
+        for task in chosen:
+            session.add(SourceRun(source=task.source, task_key=task.key, status="ok"))
+        session.commit()

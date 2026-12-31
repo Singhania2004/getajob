@@ -22,7 +22,7 @@ uv run getajob prune       # preview unrelated jobs; --apply backs up, then remo
 - **Never apply to jobs automatically.** The user reviews and approves everything.
 - **Settle data problems with a safe, recorded default,** not by asking the user (pattern: `core/profile/conflicts.py`).
 - **Job wishes are free text first.** Claude structures them with `save_search`; ask only about the gaps `core/search/questions.py` returns. `null` means not discussed, empty `values` means no preference. "A city or remote" means both are searched.
-- **Only what the user stated can hide a job** (`must`, `blockers`). Clear mismatches of place or level go to `ruled_out`, smaller doubts to `against`; a title alone never rejects; what an advert omits goes to `unknown` and is shown, never guessed.
+- **Only what the user stated can hide a job** (`must`, `blockers`). Clear mismatches of place, level or field (title and text both silent on it) go to `ruled_out`, smaller doubts to `against`; a title alone never rejects; what an advert omits goes to `unknown` and is shown, never guessed.
 - **Store only what a source says.** Unknown stays null. Merge duplicates only when sure: a duplicate is better than a hidden job.
 
 ## Architecture rules

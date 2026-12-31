@@ -30,7 +30,7 @@ log = logging.getLogger("getajob.discovery")
 
 COOLDOWN = timedelta(seconds=60)  # doubles with every consecutive block
 MAX_COOLDOWN = timedelta(hours=24)
-RETRY_DETAILS = timedelta(days=7)
+RETRY_DETAILS = timedelta(days=1)
 RECHECK_AFTER = timedelta(hours=20)
 SAME_SEARCH = timedelta(minutes=30)  # requests closer together than this are one search
 _COMPANY_SOURCES = {"greenhouse", "lever", "ashby", "smartrecruiters"}
@@ -84,7 +84,10 @@ def _read(posting: JobPosting, proxy: str) -> Detail:
 
 
 def _least_recent_first(session: Session, tasks: list[Task]) -> list[Task]:
-    """With more queries than one run allows, successive runs work through all of them."""
+    """With more queries than one run allows, successive runs work through all of them.
+
+    Internships and other jobs take turns, so a long list of one never crowds out the other.
+    """
     last = dict(
         session.execute(
             select(SourceRun.task_key, func.max(SourceRun.id))
@@ -92,7 +95,14 @@ def _least_recent_first(session: Session, tasks: list[Task]) -> list[Task]:
             .group_by(SourceRun.task_key)
         ).all()
     )
-    return sorted(tasks, key=lambda t: last.get(t.key, 0))
+    ordered = sorted(tasks, key=lambda t: last.get(t.key, 0))
+    turns: dict[bool, int] = defaultdict(int)
+    turn: dict[str, int] = {}
+    for task in ordered:
+        kind = bool(task.params.get("internship"))
+        turn[task.key] = turns[kind]
+        turns[kind] += 1
+    return sorted(ordered, key=lambda t: turn[t.key])
 
 
 def _work(
@@ -130,13 +140,10 @@ def _fetch_details(
     Looks at every stored job, so those missed because of a block are picked up next time.
     """
 
-    def relevance(job: Job) -> tuple[bool, int, float]:
-        """The places the user wants most come first."""
+    def relevance(job: Job) -> tuple[int, float]:
+        """The places the user wants most come first. A job already ruled out is not opened."""
         fits = [evaluate(job, s, []) for s in searches]
-        close = [
-            (f.eligible, -f.location.rank, f.score) for f in fits if f.eligible or f.title > 0.5
-        ]
-        return max(close, default=(False, 0, 0.0))
+        return max(((-f.location.rank, f.score) for f in fits if f.eligible), default=(0, 0.0))
 
     now = utcnow()
     missing = session.scalars(
@@ -148,7 +155,7 @@ def _fetch_details(
         )
     )
     ranked = sorted(((relevance(j), j) for j in missing), key=lambda x: x[0], reverse=True)
-    wanted = [job for (*_, score), job in ranked if score > 0]
+    wanted = [job for (_, score), job in ranked if score > 0]
     stats: dict[str, int] = defaultdict(int)
     blocked: set[str] = set()
     proxies = settings.jobspy.proxies or ["localhost"]
@@ -270,7 +277,7 @@ def _worth_storing(
         if j.external_id in stored
         or (
             (j.posted_at is None or j.posted_at >= since)
-            and plausible(j.title, j.locations, j.work_mode, searches)
+            and plausible(j.title, j.locations, j.work_mode, searches, j.employment_types)
         )
     ]
 

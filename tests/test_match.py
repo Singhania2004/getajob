@@ -88,6 +88,14 @@ def test_title_levels(title, roles, level):
         ("Our company has 25 years of experience in retail.", None),
         ("We offer 4 years of vesting.", None),
         ("Freshers welcome", None),
+        ("Four or more years of analytics experience in retail", 4),
+        ("7 or more years’ experience in designing systems", 7),
+        ("Two to four years of relevant experience", 2),
+        ("At least three (3) years of nursing experience", 3),
+        ("Open to anyone with up to two years of experience", 0),
+        ("Up to 2 years of experience", 0),
+        ("We are a ten-year-old firm with experience in retail", None),
+        ("One of our clients needs experience in retail", None),
     ],
 )
 def test_years_from_text(text, minimum):
@@ -225,3 +233,48 @@ def test_stated_years_say_more_than_a_word_in_the_title():
     entry = search(seniority={"values": ["entry"]})
     assert level_fit(entry, "Trainer cum Centre Lead", "0-1 years", None).status == "ok"
     assert level_fit(entry, "Team Lead", "0-8 years", None).status == "too_senior"
+
+
+@pytest.mark.parametrize(
+    ("roles", "title", "text", "stays"),
+    [
+        (["AI Engineer"], "Accounting Intern", "Keep the books. Maintain records.", False),
+        (["AI Engineer"], "Intern", "You will train AI models.", True),
+        (["Data Scientist", "Data Science Intern"], "Accountant", "Enter data daily.", False),
+        (["Data Scientist", "Data Science Intern"], "Associate", "Join our data scientists.", True),
+        (["Marketing Manager"], "Growth Hacker", "Own our marketing.", True),
+        (["Staff Nurse"], "Ward Night Cover", "We need a nurse.", True),
+        (["Staff Nurse"], "Barista", "Make coffee.", False),
+        (["Intern"], "Barista", "Make coffee.", True),
+        (["AI Engineer"], "Barista", None, True),
+    ],
+)
+def test_an_advert_silent_on_the_field_is_ruled_out(roles, title, text, stays):
+    fit = evaluate(job(title=title, description=text), search(roles=roles), [])
+    assert fit.eligible == stays
+
+
+def test_an_advert_naming_the_users_skills_is_never_other_work():
+    advert = job(title="Developer", description="Python, SQL and Docker.")
+    wish = search(roles=["AI Engineer"])
+    assert not evaluate(advert, wish, ["Python", "SQL"]).eligible
+    assert evaluate(advert, wish, ["Python", "SQL", "Docker"]).eligible
+
+
+def test_places_can_differ_by_type_of_job():
+    wish = search(
+        locations={"values": ["Leeds, UK", "Lyon, France"], "strength": "must"},
+        places_by_type=[{"types": ["internship"], "values": ["Leeds, UK"]}],
+    )
+
+    def fits(place, title="Data Analyst", **more):
+        return evaluate(job(title=title, locations=[place], **more), wish, []).eligible
+
+    assert fits("Lyon, France") and fits("Leeds, UK", "Data Analyst Intern")
+    assert not fits("Lyon, France", "Data Analyst Intern")
+    # A board's "full-time" does not undo a title, but a mixed offer is not only an internship.
+    assert not fits("Lyon, France", "Data Analyst Intern", employment_types=["full_time"])
+    assert not fits("Lyon, France", employment_types=["internship"])
+    assert fits("Lyon, France", employment_types=["internship", "full_time"])
+    assert fits("Bristol, UK", "Data Analyst Intern", work_mode="remote")
+    assert not plausible("Data Analyst Intern", ["Lyon, France"], None, [wish])

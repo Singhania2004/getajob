@@ -18,7 +18,7 @@ from getajob.ai import steps
 from getajob.ai.provider import ClaudeCode
 from getajob.ai.worker import Worker
 from getajob.config import Settings, save_links
-from getajob.core import shortlist
+from getajob.core import shortlist, skill_gaps
 from getajob.core.apply import service as applying
 from getajob.core.profile.ingest import IngestError, find_resume
 from getajob.core.profile.schema import (
@@ -94,6 +94,10 @@ def _wishes(search: JobSearch) -> list[tuple[str, str]]:
         text = by.join(v.replace("_", "-") for v in choice.values) or "no preference"
         notes = ["must"] * (choice.strength == "must") + ["assumed"] * (choice.basis == "assumed")
         out.append((label, text + (f" ({', '.join(notes)})" if notes else "")))
+        if name == "locations":
+            for rule in search.places_by_type:
+                kinds = ", ".join(t.replace("_", "-") for t in rule.types)
+                out.append((f"Where, for {kinds}", "; ".join(rule.values)))
     if (pay := search.salary) is not None:
         text = f"{pay.minimum:,.0f} {pay.currency} a {pay.period}" if pay.minimum else "no minimum"
         apart = [*pay.except_locations, *pay.except_work_modes, *pay.except_types]
@@ -301,6 +305,19 @@ def routes(
             text = f"Not saved: {exc}"
         return back(request, {"next": "/searches"}, text)
 
+    # --- skills to learn ---------------------------------------------------------------
+
+    def skills_page(request: Request) -> HTMLResponse:
+        return render(
+            "skills.html", view="skills", here="/skills", **skill_gaps.view(settings),
+            message=request.query_params.get("message", ""),
+        )  # fmt: skip
+
+    def find_gaps(request: Request, form: Any) -> Any:
+        return begin(
+            request, lambda run: steps.find_skill_gaps(settings, run), "/skills", "/skills"
+        )
+
     # --- reviewing and applying --------------------------------------------------------
 
     def review_new(request: Request, form: Any) -> Any:
@@ -352,6 +369,8 @@ def routes(
         Route("/searches", searches_page),
         post("/searches", describe),
         post("/searches/{search_id}", change_search),
+        Route("/skills", skills_page),
+        post("/skills", find_gaps),
         post("/ai/review", review_new),
         post("/ai/stop", stop),
         Route("/ai/status", state),

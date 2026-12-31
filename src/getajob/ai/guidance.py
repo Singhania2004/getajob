@@ -19,6 +19,8 @@ SEARCH = """\
 - Mark 'must' only if they were firm ("only", "has to"); otherwise 'prefer'.
 - "In a city or remote" names alternatives: save the city, and every work mode, the ones they did
   not name as basis 'assumed'. Save only "remote" if they want nothing else.
+- If the places differ by kind of job ("internships only in X"), use `places_by_type` for the
+  kinds that differ; notes alone do not filter anything. Remote work stays in `work_modes`.
 - A field they have not mentioned stays null. If they say they do not care, use empty `values`."""
 
 QUICK = """\
@@ -42,6 +44,20 @@ encouraging: a wrong "apply" costs the user an evening. The server computes the 
 - Cite the profile ids that support a skills rating.
 - Write reasons for the user in plain words. Do not add numbers or names found in neither the
   posting, the profile nor the request (so no "4 of 5 skills")."""
+
+GAPS = """\
+Name the up to 8 skills this user should learn next: those that adverts for their kind of work ask
+for most and their profile does not show. `names_in_adverts` gives names with the number of adverts;
+many are not skills, so ignore those. `gaps_noted_in_reviews` is free wording from single jobs.
+- Group what is learned together (rival products, a tool and its field), but no wider than one
+  course would cover.
+- `terms`: only that skill, spelled as adverts do, in lower case if it is not a name. A term that
+  also means something else in adverts miscounts, so leave it out.
+- Leave out years of experience, degrees, personal qualities and anything the profile shows, also
+  under another name.
+- `step`: one thing to build or practise in a week or two, extending one of their own projects where
+  that fits. Say what to do, not "take a course". No links, and no claims about what they have done
+  beyond the profile."""
 
 DRAFT = """\
 - `needs` first: what the advert really asks for, each with the profile items that show it.

@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from getajob.ai import guidance
 from getajob.ai.provider import AIError, Provider, Stopped
 from getajob.config import Settings
-from getajob.core import shortlist
+from getajob.core import shortlist, skill_gaps
 from getajob.core.apply import service as applying
 from getajob.core.apply.draft import Draft
 from getajob.core.files import format_errors
@@ -291,6 +291,21 @@ def review_jobs(settings: Settings, run: Run, where: list[str] | None = None) ->
     if count := len(failed | unreviewed):
         text += f" {count} failed the checks and stay under Waiting."
     return text
+
+
+# --- skills to learn --------------------------------------------------------------------
+
+
+def find_skill_gaps(settings: Settings, run: Run) -> str:
+    payload = skill_gaps.context(settings)
+    if "error" in payload:
+        raise AIError(payload["error"])
+    run.say(f"Comparing {payload['adverts']} adverts with your profile.")
+    _until_valid(
+        run, guidance.GAPS, payload, skill_gaps.SkillGaps,
+        lambda answer: skill_gaps.save(settings, answer),
+    )  # fmt: skip
+    return "Your skills to learn are ready."
 
 
 # --- applying --------------------------------------------------------------------------

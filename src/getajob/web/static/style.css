@@ -180,6 +180,11 @@ blockquote { margin: .5rem 0 0; padding-left: .8rem; border-left: 3px solid var(
 .change { margin: .8rem 0; padding-left: .9rem; border-left: 3px solid var(--line); } .change p { margin: .2rem 0 0; }
 .again { display: flex; align-items: center; gap: 1rem; }
 
+/* Skills to learn */
+.gaps .card { margin: 0; padding: 1.1rem 1.2rem; } .gaps h2 { margin: .4rem 0 .5rem; }
+.gaps progress { appearance: none; display: block; width: 100%; max-width: 26rem; height: 8px; border: 0; border-radius: 9px; overflow: hidden; background: var(--sunk); }
+.gaps progress::-webkit-progress-bar { background: var(--sunk); } .gaps progress::-webkit-progress-value { background: var(--accent); } .gaps progress::-moz-progress-bar { background: var(--accent); }
+
 /* Forms, profile and searches */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin: .5rem 0; }
 .card > summary { padding: .8rem 1.1rem; font-weight: 550; overflow-wrap: anywhere; } .card > summary:hover { color: var(--accent); }

@@ -338,7 +338,7 @@ class CareerSiteAdapter:
                 shared = company.ats == "smartrecruiters"  # one host serves them all
                 if shared:
                     source = company.ats
-                for country in _countries(search):
+                for country in _countries(search.everywhere()):
                     levels = search.seniority.values if search.seniority else []
                     terms = search_terms(search.roles) + ["intern"] * ("student" in levels)
                     for term in [""] if shared else terms:
@@ -365,7 +365,7 @@ class CareerSiteAdapter:
                     j
                     for j in look(ask)
                     if (j.posted_at is None or j.posted_at >= since)
-                    and plausible(j.title, j.locations, j.work_mode, [search])
+                    and plausible(j.title, j.locations, j.work_mode, [search], j.employment_types)
                 ]
                 error = self._read_texts(ask, read, jobs, search) if read else None
         except httpx.HTTPStatusError as exc:

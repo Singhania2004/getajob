@@ -71,7 +71,7 @@ uv run ruff check .             # lint
 
 ## Using it from Claude Code (optional)
 
-Everything on the page also works as a chat, on the same data. Say *"build my profile"*, *"I'm looking for ..."*, *"find new jobs"*, *"review my new jobs"* or *"prepare my application for job 12"*, or ask anything about your jobs.
+Everything on the page except **Skills to learn** also works as a chat, on the same data. Say *"build my profile"*, *"I'm looking for ..."*, *"find new jobs"*, *"review my new jobs"* or *"prepare my application for job 12"*, or ask anything about your jobs.
 
 **Claude Code.** The project's `.mcp.json` registers the `getajob` server. Open Claude Code in this folder, approve the server, then ask: *"call the getajob health tool"*. After updating the code, reconnect it with `/mcp`.
 
@@ -133,7 +133,8 @@ uv run getajob jobs --search <search-id>     # list what is stored
 ```
 
 - **Job boards** come from [JobSpy](https://github.com/speedyapply/JobSpy), used as a library; no separate JobSpy MCP server is needed. Boards are chosen by the country in your search, so write locations as "City, Country".
-- **Unrelated jobs** still turn up, because some boards search the whole advert: *"AI Intern"* also finds a marketing intern at an AI company. The quick read puts them under *Weak match*.
+- **Unrelated jobs** still turn up, because some boards search the whole advert: *"AI Intern"* also finds a marketing intern at an AI company. One that mentions your kind of work in neither its title nor its text is ruled out without using the AI; the quick read puts the rest under *Weak match*.
+- **Internships and full-time jobs** can have different places: say so when you describe what you want (*"internships only in Delhi, full-time also in Bengaluru"*). Each run searches for both in equal parts.
 - **Areas** work as places: *"Delhi NCR"* or *"Greater Boston"* means the city and the towns around it.
 - **Company career pages** are checked directly: boards on Greenhouse, Lever, Ashby and SmartRecruiters, and large employers' own sites (Eightfold, Phenom, Oracle, Amazon, Google), which are searched for your roles in your country. Copy `companies.example.toml` to `companies.toml` and add companies; it explains how to find each entry. Only jobs posted in the last 15 days are added (`discovery.company_days_old`); job boards use `discovery.hours_old`, 7 days. Workday sites are not supported.
 - **Duplicates** are merged when company, title, and description or city agree. If in doubt they stay separate.
@@ -163,6 +164,12 @@ A pay rule can depend on place, for example *"outside Delhi only above 8 LPA"*.
 The checks catch invented quotes, names and numbers. They can't tell whether a rating is wise, so read the advert before you apply. "Seen on LinkedIn today" means the advert was up, not that the employer is still hiring.
 
 Company pages list every job they have, so only those whose title shares a kind of work with your job titles are stored; sharing just a level, such as "intern", is not enough. After changing your searches, `uv run getajob prune` previews jobs that no longer relate to any of them; `--apply` backs up the database to `data/backups/` and removes them.
+
+## Skills to learn
+
+**Skills to learn** shows up to eight skills that adverts for your kind of work ask for and your profile doesn't show, most wanted first. For each: how many adverts want it, near your level and overall, a first step to learn it, and jobs worth a look that ask for it.
+
+It reads every stored advert for your kind of work once, also those too senior or too far away, since they show where the field is going. The numbers are counted by code each time you open the page. The AI is used only when you press the button, in one request: it groups the wording and suggests the first steps, and a skill that adverts don't mention is refused. Add a skill to your profile and it leaves the list.
 
 ## Applying
 

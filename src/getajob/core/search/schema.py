@@ -68,6 +68,11 @@ class Salary(_Preference):
         return self
 
 
+class PlacesFor(_Model):
+    types: list[EmploymentType] = Field(min_length=1)
+    values: list[Text] = Field(min_length=1, description="As in `locations`.")
+
+
 class JobSearch(_Model):
     id: str | None = Field(default=None, description="Assigned by the server. Omit when new.")
     name: Text = Field(description="Short label, e.g. 'Remote data internships'.")
@@ -86,6 +91,11 @@ class JobSearch(_Model):
         default=None,
         description="'City, Country', region or country, most wanted first. "
         "For remote work: where the user can work from.",
+    )
+    places_by_type: list[PlacesFor] = Field(
+        default_factory=list,
+        description="Only if some kinds of job have other places than `locations`, e.g. "
+        "internships in one city only. For those kinds these places replace `locations`.",
     )
     work_modes: Choice[WorkMode] | None = None
     salary: Salary | None = None
@@ -110,3 +120,21 @@ class JobSearch(_Model):
         if both := wanted & {c.casefold() for c in self.exclude_companies}:
             raise ValueError(f"companies both wanted and excluded: {sorted(both)}")
         return self
+
+    def _with_places(self, values: list[str]) -> JobSearch:
+        old = self.locations or Choice[Text]()
+        return self.model_copy(update={"locations": old.model_copy(update={"values": values})})
+
+    def for_types(self, types: list[str]) -> JobSearch:
+        """This search with the places that hold for a job of these types."""
+        for rule in self.places_by_type:
+            if types and set(types) <= set(rule.types):
+                return self._with_places(rule.values)
+        return self
+
+    def everywhere(self) -> JobSearch:
+        """This search with the places of every type, for asking about all of them at once."""
+        if not (self.places_by_type and self.locations and self.locations.values):
+            return self
+        extra = [v for rule in self.places_by_type for v in rule.values]
+        return self._with_places(list(dict.fromkeys([*self.locations.values, *extra])))

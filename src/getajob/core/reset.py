@@ -11,7 +11,7 @@ from getajob.core.db import migrate
 # The database comes first: if something still has it open, nothing else has been moved yet.
 _MOVED = (
     "getajob.db", "getajob.db-wal", "getajob.db-shm", "profile.yaml", "searches.yaml", "sources",
-    "applications",
+    "applications", "skill_gaps.yaml",
 )  # fmt: skip
 
 

@@ -114,6 +114,10 @@ class Settings(BaseModel):
         return self.data_dir / "getajob.db"
 
     @property
+    def skill_gaps_path(self) -> Path:
+        return self.data_dir / "skill_gaps.yaml"
+
+    @property
     def db_url(self) -> str:
         return f"sqlite:///{self.db_path.as_posix()}"
 

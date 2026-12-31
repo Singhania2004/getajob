@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Skills to learn · getajob{% endblock %}
+{% block body %}
+<h1>Skills to learn</h1>
+<p class="lead">What adverts for your kind of work keep asking for and your profile doesn't show, most wanted first.</p>
+{% if not has_profile %}<p class="hint"><a href="/profile">Build my profile</a> first, so there is something to compare with.</p>
+{% elif not enough %}<p class="hint">{{ adverts }} adverts for your kind of work are stored so far. Find more jobs first, so that this shows a pattern and not one employer's wishes.</p>
+{% else %}
+<form method="post" action="/skills" class="actions"><button {% if not rows %}class="primary"{% endif %} {% if ai_state.running %}disabled{% endif %}>{{ "Update" if made else "Find my skill gaps" }}</button>
+  <span class="muted">{% if made %}Made on {{ made }}. The numbers are always up to date.{% else %}Compares {{ adverts }} adverts with your profile, in one AI request.{% endif %}</span></form>
+{% endif %}
+{% if rows %}
+<ol class="jobs gaps">
+  {% for r in rows %}
+  <li class="card inside">
+    <div class="top"><span class="tag {{ 'maybe' if r.gap.have == 'some' else '' }}">{{ "Partly there" if r.gap.have == "some" else "New to you" }}</span></div>
+    <h2>{{ r.gap.name }}</h2>
+    {% if near %}<progress max="{{ near }}" value="{{ r.near }}" aria-hidden="true"></progress>{% endif %}
+    <p>{% if near %}Asked for in <b>{{ r.near }} of {{ near }}</b> adverts near your level, and {% else %}Asked for in {% endif %}{{ r.all }} of all {{ adverts }}.</p>
+    <p class="muted">Adverts say: {{ r.gap.terms | join(", ") }}</p>
+    {% if r.shown_by %}<p class="muted">You can build on: {{ r.shown_by | join(", ") }}</p>{% endif %}
+    <p><b>First step:</b> {{ r.gap.step }}</p>
+    {% if r.jobs %}<p class="muted">Wanted by {% for j in r.jobs %}<a href="/job/{{ j.id }}">{{ j.title }}, {{ j.company }}</a>{{ "; " if not loop.last }}{% endfor %}</p>{% endif %}
+  </li>
+  {% endfor %}
+</ol>
+<p class="muted">The numbers are counted from the adverts, including jobs too senior or too far away for you. The first steps are the AI's suggestions.
+{% if years.stated %}Skills are only part of it: of {{ years.stated }} adverts that state experience, {{ years.low }} accept one year or less.{% endif %}
+Already know one of these? <a href="/profile">Add it to your profile</a> and it disappears here.</p>
+{% elif made and enough %}<p class="empty">Your profile now covers everything found last time. Choose Update to look again.</p>{% endif %}
+{% endblock %}

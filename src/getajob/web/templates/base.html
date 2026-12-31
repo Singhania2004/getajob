@@ -21,6 +21,7 @@
   <nav aria-label="You">
     <a href="/profile" {% if view == "profile" %}aria-current="page"{% endif %}>{{ i.icon("profile") }}Profile</a>
     <a href="/searches" {% if view == "searches" %}aria-current="page"{% endif %}>{{ i.icon("searches") }}What I want</a>
+    <a href="/skills" {% if view == "skills" %}aria-current="page"{% endif %}>{{ i.icon("skills") }}Skills to learn</a>
   </nav>
   <form method="post" action="/search"><button class="find" {% if searching %}disabled{% endif %}>{{ i.icon("find") }}{{ "Searching" if searching else "Find new jobs" }}</button></form>
 </header>

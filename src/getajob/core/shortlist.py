@@ -514,7 +514,8 @@ def prune(settings: Settings, apply: bool = False) -> dict[str, Any]:
         drop = [
             j
             for j in jobs
-            if j.id not in keep and not plausible(j.title, j.locations, j.work_mode, searches)
+            if j.id not in keep
+            and not plausible(j.title, j.locations, j.work_mode, searches, j.employment_types)
         ]
         report: dict[str, Any] = {
             "stored": len(jobs),
