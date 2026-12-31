@@ -61,7 +61,7 @@ def wishes(fit: Fit) -> tuple[str, str]:
 
 
 # Words for a level, not for a kind of work: sharing only these is no match.
-_LEVEL_WORDS = frozenset(
+LEVEL_WORDS = frozenset(
     [
         "intern",
         "interns",
@@ -88,9 +88,28 @@ def title_match(title: str, roles: list[str]) -> float:
     for role in roles:
         wanted = set(tokens(role))
         shared = words & wanted
-        if shared - _LEVEL_WORDS or (shared and wanted <= _LEVEL_WORDS):
+        if shared - LEVEL_WORDS or (shared and wanted <= LEVEL_WORDS):
             best = max(best, len(shared) / len(wanted))
     return best
+
+
+# Job words used in every field: sharing only these says nothing about the work.
+_ANY_FIELD = frozenset([
+    "engineer", "engineering", "developer", "scientist", "analyst", "manager", "specialist",
+    "consultant", "associate", "officer", "assistant", "coordinator", "executive", "director",
+    "lead", "technician", "administrator", "expert", "representative", "professional",
+    "and", "of", "the",
+])  # fmt: skip
+
+
+def _same_field(title: str, roles: list[str]) -> bool:
+    """ "Hardware Engineer" is not a kind of "AI Engineer", but a charge nurse is a nurse."""
+    words = set(tokens(title)) - LEVEL_WORDS
+    for role in roles:
+        wanted = [w for w in tokens(role) if w not in LEVEL_WORDS]
+        if words & (set(wanted) - _ANY_FIELD or set(wanted)):
+            return True
+    return False
 
 
 def plausible(
@@ -99,6 +118,7 @@ def plausible(
     """Worth storing at all? Used for company boards, which list every job they have."""
     return any(
         title_match(title, s.roles) >= 0.5
+        and _same_field(title, s.roles)
         and location_fit(locations, work_mode, s).status != "elsewhere"
         for s in searches
     )

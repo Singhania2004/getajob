@@ -1,4 +1,4 @@
-"""Company career pages hosted on Greenhouse or Lever (documented public APIs)."""
+"""Company career pages with a documented public API that lists every open job."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from getajob.adapters.base import FetchResult, RawJob, Task, employment_types, html_to_text
 from getajob.config import ConfigError, Settings
@@ -25,9 +25,28 @@ class Company(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     name: str = Field(min_length=1)
-    ats: Literal["greenhouse", "lever"]
-    board: str = Field(pattern=r"^[A-Za-z0-9._-]+$", description="The name in the board's URL.")
+    ats: Literal[
+        "greenhouse",
+        "lever",
+        "ashby",
+        "eightfold",
+        "phenom",
+        "oracle",
+        "amazon",
+        "google",
+        "smartrecruiters",
+    ]
+    # The name in the board's URL or, for the employers' own sites, the site's host name.
+    board: str = Field(pattern=r"^[A-Za-z0-9._-]+$")
     region: Literal["us", "eu"] = "us"  # only Lever has a separate EU host
+    site: str | None = Field(None, pattern=r"^[A-Za-z0-9._-]+$")  # see companies.example.toml
+    site_path: str | None = Field(None, pattern=r"^[A-Za-z0-9._-]+$")
+
+    @model_validator(mode="after")
+    def _complete(self) -> Company:
+        if self.ats in ("eightfold", "oracle") and not self.site:
+            raise ValueError(f"{self.name}: {self.ats} needs `site`")
+        return self
 
 
 def load_companies(path: Path) -> list[Company]:
@@ -91,9 +110,42 @@ def _lever(company: Company, data: Any) -> list[RawJob]:
     return jobs
 
 
+def _ashby(company: Company, data: Any) -> list[RawJob]:
+    jobs = []
+    for job in data["jobs"]:
+        if job.get("isListed") is False:
+            continue
+        others = [x.get("location") for x in job.get("secondaryLocations") or []]
+        mode = _WORK_MODES.get((job.get("workplaceType") or "").casefold())
+        place = job.get("location")
+        country = ((job.get("address") or {}).get("postalAddress") or {}).get("addressCountry")
+        if place and country and country.casefold() not in place.casefold():
+            place = f"{place}, {country}"
+        jobs.append(
+            RawJob(
+                source="ashby",
+                external_id=f"{company.board}:{job['id']}",
+                url=job["jobUrl"],
+                apply_url=job.get("applyUrl"),
+                title=job["title"],
+                company=company.name,
+                locations=[x for x in [place, *others] if x],
+                work_mode="remote" if job.get("isRemote") else mode,
+                employment_types=employment_types(
+                    re.sub(r"(?<=[a-z])(?=[A-Z])", " ", job.get("employmentType") or "")
+                ),
+                posted_at=(job.get("publishedAt") or "")[:10] or None,
+                description=job.get("descriptionPlain") or None,
+            )
+        )
+    return jobs
+
+
 def _url(company: Company) -> str:
     if company.ats == "greenhouse":
         return f"https://boards-api.greenhouse.io/v1/boards/{company.board}/jobs?content=true"
+    if company.ats == "ashby":
+        return f"https://api.ashbyhq.com/posting-api/job-board/{company.board}"
     host = "api.eu.lever.co" if company.region == "eu" else "api.lever.co"
     return f"https://{host}/v0/postings/{company.board}?mode=json"
 
@@ -101,6 +153,7 @@ def _url(company: Company) -> str:
 _PARSERS: dict[str, Callable[[Company, Any], list[RawJob]]] = {
     "greenhouse": _greenhouse,
     "lever": _lever,
+    "ashby": _ashby,
 }
 
 
@@ -108,7 +161,7 @@ class CompanyBoardAdapter:
     """Fetches each configured company's whole board, whatever the search."""
 
     def __init__(self, settings: Settings) -> None:
-        self.companies = load_companies(settings.companies_path)
+        self.companies = [c for c in load_companies(settings.companies_path) if c.ats in _PARSERS]
 
     def tasks(self, searches: list[JobSearch]) -> tuple[list[Task], list[str]]:
         return [

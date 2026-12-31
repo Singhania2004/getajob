@@ -4,8 +4,25 @@
 #   boards.greenhouse.io/<board>  or  job-boards.greenhouse.io/<board>  -> ats = "greenhouse"
 #   jobs.lever.co/<board>                                               -> ats = "lever"
 #   jobs.eu.lever.co/<board>                             -> ats = "lever", region = "eu"
+#   jobs.ashbyhq.com/<board>                                            -> ats = "ashby"
+#   jobs.smartrecruiters.com/<board>                                    -> ats = "smartrecruiters"
+#
+# Large employers' own sites are searched for your roles and country. `board` is the host name:
+#   <host>/careers/job/<number>        -> ats = "eightfold", site = the company's domain
+#   <host>/global/en/job/<number>      -> ats = "phenom"
+#   <host>/hcmUI/CandidateExperience/en/sites/<path>/job/<number>
+#                                      -> ats = "oracle", site_path = "<path>", and site = the
+#                                         data-sitenumber in that page's source, like "CX_1"
+#   www.amazon.jobs                    -> ats = "amazon"
+#   www.google.com                     -> ats = "google"
 
 [[company]]
 name = "Example Company"
 ats = "greenhouse"
 board = "examplecompany"
+
+# [[company]]
+# name = "Example Group"
+# ats = "eightfold"
+# board = "jobs.example.com"
+# site = "example.com"

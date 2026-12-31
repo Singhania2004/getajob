@@ -134,12 +134,13 @@ uv run getajob jobs --search <search-id>     # list what is stored
 
 - **Job boards** come from [JobSpy](https://github.com/speedyapply/JobSpy), used as a library; no separate JobSpy MCP server is needed. Boards are chosen by the country in your search, so write locations as "City, Country".
 - **Unrelated jobs** still turn up, because some boards search the whole advert: *"AI Intern"* also finds a marketing intern at an AI company. The quick read puts them under *Weak match*.
-- **Company pages** on Greenhouse and Lever are read directly. Copy `companies.example.toml` to `companies.toml` and add companies.
+- **Areas** work as places: *"Delhi NCR"* or *"Greater Boston"* means the city and the towns around it.
+- **Company career pages** are checked directly: boards on Greenhouse, Lever, Ashby and SmartRecruiters, and large employers' own sites (Eightfold, Phenom, Oracle, Amazon, Google), which are searched for your roles in your country. Copy `companies.example.toml` to `companies.toml` and add companies; it explains how to find each entry. Only jobs posted in the last 15 days are added (`discovery.company_days_old`); job boards use `discovery.hours_old`, 7 days. Workday sites are not supported.
 - **Duplicates** are merged when company, title, and description or city agree. If in doubt they stay separate.
 - **Closed jobs** disappear once they leave a company's page, or after 30 days without being seen on a board. After each search, the jobs on **Today** that it did not see are also checked, employer's page first, and closed ones removed. Indeed and Glassdoor do not let programs open their job pages, so many cards say *Could not confirm it is still open*.
 - **New** marks jobs first found by the latest search. Tick *New since last search* under **Filter** to see only those; look under **Waiting** too, because **Today** needs a review first.
 
-**Limits.** Each run makes a few spaced-out requests per source and continues with the remaining job titles and places next time, alternating between your places, so the first search never covers everything. A source that blocks us (HTTP 429 or 403) stops at once and rests for a minute, doubling each time, up to a day. Other sources carry on. LinkedIn limits job pages more tightly than searches, so its descriptions can arrive a few runs later; until then the job is listed without one.
+**Limits.** Each run makes a few spaced-out requests per source and continues with the remaining job titles and places next time, alternating between your places, so the first search never covers everything. LinkedIn and Indeed get all your roles in one query, junior jobs first if that is your level; LinkedIn allows about one query a minute. A source that blocks us (HTTP 429 or 403) stops at once and rests for a minute, doubling each time, up to a day. Other sources carry on. LinkedIn limits job pages more tightly than searches, so its descriptions can arrive a few runs later; until then the job is listed without one.
 
 **Proxies.** If LinkedIn blocks you often, first raise its delay in `discovery.source_delays`. Otherwise list proxies in `jobspy.proxies`; they are used in turn. Avoid free public proxies, which can read your traffic. LinkedIn's terms forbid scraping, so keep volume low, or remove it from `jobspy.sites`.
 
@@ -208,7 +209,7 @@ src/getajob/
   core/match/       places, level, fit, text similarity, quick-read and review checks
   core/shortlist.py what to show today, review queue, clean-up
   core/tracker.py   decisions, applications, follow-ups
-  adapters/         job sources: JobSpy boards, Greenhouse and Lever, job page details
+  adapters/         job sources: JobSpy boards, company boards, employers' career sites, job page details
   ai/               asks the AI for the page's buttons; guidance shared with the MCP tools
   mcp/server.py     MCP tools
   cli/main.py       Typer CLI
@@ -222,7 +223,7 @@ tests/
 
 0. Skeleton ✅
 1. Profile (resume, GitHub, portfolio → validated profile) ✅
-2. Discovery (JobSpy with proxies, Greenhouse, Lever) ✅
+2. Discovery (JobSpy with proxies, company career pages) ✅
 3. Shortlist: matching, review, web page, tracking ✅ (still to measure: 8 of the top 10 worth considering)
 4. Help with applying (resume and cover letter that cite your profile, referral messages, interview prep) ✅
 5. Everything on the web page, with Claude Code in the background ✅

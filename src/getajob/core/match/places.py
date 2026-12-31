@@ -29,6 +29,8 @@ _REMOTE = re.compile(r"\b(remote|work from home|wfh|anywhere|worldwide)\b", re.I
 _SPLIT = re.compile(r"[,/|()&]|\s[-–]\s|\s?\b(?:or|and)\b\s?|(?<=\w)-(?=remote\b)|\bhybrid\b", re.I)
 
 
+# "Delhi NCR", "Greater Boston", "Paris metropolitan area": the city and the towns around it.
+_AREA = re.compile(r"\b(greater|ncr|metro|metropolitan|area|region)\b", re.I)
 _COUNTRY_PREFIX = re.compile(r"\b([A-Z]{2})-\s?(?=[A-Z])")  # "US-NYC" -> "US, NYC"
 
 
@@ -88,6 +90,7 @@ class Place:
     regions: frozenset[str] = frozenset()  # ISO 3166-2 codes
     countries: frozenset[str] = frozenset()  # ISO 3166-1 alpha-2
     remote: bool = False
+    unread: bool = False  # part of the text names no place we know
 
 
 @lru_cache(maxsize=8192)
@@ -103,11 +106,15 @@ def parse_place(text: str) -> Place:
 
     cities: set[str] = set()
     regions: set[str] = set()
+    unread = False
     codes = [p for p in rest if re.fullmatch(r"[A-Z]{2}", p)]
     for part in (p for p in rest if p not in codes):
-        found = _cities().get(_fold(part), [])
-        found = [c for c in found if not named or c[2] in named]
-        areas = {r for r in _regions().get(_fold(part), set()) if not named or r[1] in named}
+        found, areas = _lookup(part, named)
+        if not found and not areas:
+            found, areas = _lookup(_AREA.sub(" ", part), named)
+            # Areas are named after big cities: "Bay Area" is not a town called Bay.
+            found = [c for c in found if c[0] >= 200_000]
+            unread = unread or not (found or areas)
         if found:
             cities.add(found[0][1])
             countries.add(found[0][2])
@@ -123,7 +130,14 @@ def parse_place(text: str) -> Place:
             countries |= {s[:2] for s in exact or states}
         elif not countries and pycountry.countries.get(alpha_2=code):
             countries.add(code)
-    return Place(frozenset(cities), frozenset(regions), frozenset(countries), remote)
+    return Place(frozenset(cities), frozenset(regions), frozenset(countries), remote, unread)
+
+
+def _lookup(name: str, countries: set[str]) -> tuple[list, set]:
+    """Cities, largest first, and regions of that name, in these countries if any are given."""
+    cities = [c for c in _cities().get(_fold(name), []) if not countries or c[2] in countries]
+    regions = {r for r in _regions().get(_fold(name), set()) if not countries or r[1] in countries}
+    return cities, regions
 
 
 def _subdivision(code: str) -> bool:
@@ -153,6 +167,8 @@ def _covers(wanted: str, job: Place) -> bool:
     if target.cities or target.regions:
         # A city-state such as Delhi is both, and boards give either one.
         return bool(target.cities & job.cities or _areas(wanted, target) & job.regions)
+    if target.unread:
+        return False  # "Smalltown, France" must not turn into all of France
     return bool(target.countries & job.countries)
 
 
@@ -198,6 +214,45 @@ def near(place: str, locations: list[str]) -> bool:
     return any(parse_place(p).cities & around for loc in locations for p in loc.split(";"))
 
 
+def _undecided(wanted: list[str], jobs: list[Place]) -> bool:
+    """Same country, but the user's place or the job's town cannot be told from the text."""
+    for target in map(parse_place, wanted):
+        for job in (j for j in jobs if target.countries & j.countries):
+            if target.unread and not (target.cities or target.regions):
+                return True
+            if target.cities and not job.cities:
+                return True  # "HR, India" may well be a suburb of Delhi, and "India" Delhi itself
+    return False
+
+
+def city_name(place: str) -> str | None:
+    """'Delhi NCR, India' -> 'Delhi'."""
+    for city_id in parse_place(place).cities:
+        name = unicodedata.normalize("NFKD", _every_city()[city_id]["name"])
+        return "".join(c for c in name if not unicodedata.combining(c))
+    return None
+
+
+def neighbour(place: str) -> str | None:
+    """A large town next to a city that shares its name with its state.
+
+    Asked for "Delhi" or "New York", some boards search the state and miss the suburbs.
+    """
+    target, every = parse_place(place), _every_city()
+    for city_id in target.cities:
+        city = every[city_id]
+        if not _lookup(city["name"], {city["countrycode"]})[1]:
+            continue
+        around = [every[i] for i in _around(place)]
+        towns = [c for c in around if not _lookup(c["name"], {c["countrycode"]})[1]]
+        if towns and (country := pycountry.countries.get(alpha_2=city["countrycode"])):
+            name = max(towns, key=lambda c: c["population"])["name"]
+            plain = unicodedata.normalize("NFKD", name)
+            name = "".join(c for c in plain if not unicodedata.combining(c))
+            return f"{name}, {country.name}"
+    return None
+
+
 def location_fit(locations: list[str], work_mode: str | None, search: JobSearch) -> LocationFit:
     wanted = search.locations.values if search.locations else []
     modes = search.work_modes.values if search.work_modes else []
@@ -214,9 +269,12 @@ def location_fit(locations: list[str], work_mode: str | None, search: JobSearch)
     for rank, place in enumerate(wanted):
         if any(_covers(place, job) for job in jobs):
             return LocationFit("match", rank)
-    if search.locations.strength != "must":  # someone firm means that place and no other
-        for rank, place in enumerate(wanted):
-            if near(place, locations):
-                return LocationFit("match", rank)
+    for rank, place in enumerate(wanted):
+        # Someone firm about a city means that city and no other, unless they named its area.
+        firm = search.locations.strength == "must" and not _AREA.search(place)
+        if not firm and near(place, locations):
+            return LocationFit("match", rank)
+    if _undecided(wanted, jobs):
+        return LocationFit("unknown")
     recognised = jobs and all(j.countries for j in jobs)
     return LocationFit("elsewhere" if recognised else "unknown")

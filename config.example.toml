@@ -12,10 +12,11 @@ primary_source = "resume"  # wins when your sources disagree: resume | portfolio
 
 [discovery]
 hours_old = 168             # only jobs posted in the last 7 days
+company_days_old = 15       # the same for companies' own career pages
 results_per_query = 20
 max_queries_per_source = 6  # per run; the rest are done in later runs
 delay_seconds = 2           # pause between requests to the same source
-source_delays = { linkedin = 15 }
+source_delays = { linkedin = 60, "linkedin:pages" = 15, eightfold = 10, greenhouse = 0.5, lever = 0.5, ashby = 0.5, smartrecruiters = 1 }
 max_seconds = 90
 max_details = 15            # descriptions fetched one by one, relevant jobs only
 companies_file = "companies.toml"

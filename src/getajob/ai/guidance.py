@@ -25,6 +25,8 @@ QUICK = """\
 - 5: exactly the work and level the user wants. 4: close. 3: could suit. 2: mostly different work
   or level. 1: different work.
 - Judge the duties, not the title. Be strict: most jobs are not a 4 or 5.
+- Judge the level only by what the advert says. If it names no years or level, that is no reason
+  to lower `fit`.
 - `unmet`: only must-haves the advert states and the brief clearly lacks (years, a finished
   degree, a licence, a core skill), with a quote copied exactly. No nice-to-haves, and do not
   lower `fit` for them as well: the server subtracts a point for each.

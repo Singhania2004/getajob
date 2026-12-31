@@ -8,13 +8,14 @@ import random
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from getajob.adapters.base import Adapter, FetchResult, RawJob, Task
+from getajob.adapters.career_sites import CareerSiteAdapter
 from getajob.adapters.company_boards import CompanyBoardAdapter
 from getajob.adapters.details import Detail, fetch_detail, naukri_detail
 from getajob.adapters.jobspy_boards import JobSpyAdapter
@@ -32,7 +33,8 @@ MAX_COOLDOWN = timedelta(hours=24)
 RETRY_DETAILS = timedelta(days=7)
 RECHECK_AFTER = timedelta(hours=20)
 SAME_SEARCH = timedelta(minutes=30)  # requests closer together than this are one search
-_COMPANY_SOURCES = {"greenhouse", "lever"}
+_COMPANY_SOURCES = {"greenhouse", "lever", "ashby", "smartrecruiters"}
+_MAX_AT_ONCE = 24  # sources; each still gets one request at a time
 
 
 def cooldown_until(session: Session, source: str) -> datetime | None:
@@ -167,7 +169,7 @@ def _fetch_details(
             continue
         pages = _pages(posting.source)
         # Pause before each request, the first included: a search may have just finished.
-        pause = settings.delay_for(posting.source)
+        pause = settings.delay_for(pages)
         if time.monotonic() + pause > deadline:
             break
         time.sleep(pause)
@@ -196,7 +198,10 @@ def discover(
     adapters: list[Adapter] | None = None,
 ) -> dict[str, Any]:
     limits = settings.discovery
-    adapters = adapters or [JobSpyAdapter(settings), CompanyBoardAdapter(settings)]
+    if adapters is None:
+        adapters = [
+            JobSpyAdapter(settings), CompanyBoardAdapter(settings), CareerSiteAdapter(settings)
+        ]  # fmt: skip
     engine = make_engine(settings)
     report: dict[str, dict[str, Any]] = {}
     try:
@@ -204,6 +209,8 @@ def discover(
             plan: dict[str, tuple[Adapter, list[Task]]] = {}
             notes: list[str] = []
             for adapter in adapters:
+                if isinstance(adapter, CareerSiteAdapter):
+                    adapter.known = _described(session)
                 tasks, skipped = adapter.tasks(searches)
                 notes += skipped
                 by_source: dict[str, list[Task]] = defaultdict(list)
@@ -251,17 +258,27 @@ def fetch_descriptions(settings: Settings, searches: list[JobSearch]) -> dict[st
 
 
 def _worth_storing(
-    session: Session, result: FetchResult, source: str, searches: list[JobSearch]
+    session: Session, result: FetchResult, source: str, searches: list[JobSearch], since: date
 ) -> list[RawJob]:
-    """Company boards list every job they have, so keep only those that could suit a search."""
+    """Company boards list every job they have: keep the recent ones that could suit a search."""
     if not result.complete_board:
         return result.jobs
     stored = set(session.scalars(select(JobPosting.external_id).where(JobPosting.source == source)))
     return [
         j
         for j in result.jobs
-        if j.external_id in stored or plausible(j.title, j.locations, j.work_mode, searches)
+        if j.external_id in stored
+        or (
+            (j.posted_at is None or j.posted_at >= since)
+            and plausible(j.title, j.locations, j.work_mode, searches)
+        )
     ]
+
+
+def _described(session: Session) -> set[str]:
+    """Adverts already read, so their pages are not opened again."""
+    query = select(JobPosting.external_id).join(Job).where(Job.description.is_not(None))
+    return set(session.scalars(query))
 
 
 def _run(
@@ -276,8 +293,9 @@ def _run(
         return []
     results: queue.Queue = queue.Queue()
     deadline = time.monotonic() + settings.discovery.max_seconds
+    since = date.today() - timedelta(days=settings.discovery.company_days_old)
     new: list[Job] = []
-    with ThreadPoolExecutor(max_workers=len(queues)) as pool:
+    with ThreadPoolExecutor(max_workers=min(len(queues), _MAX_AT_ONCE)) as pool:
         futures = [
             pool.submit(
                 _work, adapter, tasks, settings.delay_for(tasks[0].source), deadline, results
@@ -289,7 +307,7 @@ def _run(
                 task, result = results.get(timeout=0.2)
             except queue.Empty:
                 continue
-            wanted = _worth_storing(session, result, task.source, searches)
+            wanted = _worth_storing(session, result, task.source, searches, since)
             added = save_jobs(session, wanted)
             if result.complete_board:
                 seen = {j.external_id for j in result.jobs}
@@ -337,7 +355,7 @@ def _visit(session: Session, settings: Settings, job: Job, pause: bool = False) 
         if cooldown_until(session, pages):
             continue
         if pause:
-            time.sleep(settings.delay_for(posting.source))
+            time.sleep(settings.delay_for(pages))
         detail = _read(posting, proxies[i % len(proxies)])
         if detail.blocked:
             _record(session, pages, pages, detail, 0, 0)

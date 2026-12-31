@@ -229,6 +229,7 @@ def test_company_boards_are_not_stored_whole(settings, session):
         raw("acme:1", "lever"),
         raw("acme:2", "lever", title="Sales Director"),
         raw("acme:3", "lever", title="Charge Nurse"),  # close enough to look at
+        raw("acme:4", "lever", title="Night Nurse", posted_at=date(2020, 1, 1)),
     ]
     adapter = FakeAdapter(lever=[FetchResult(jobs, complete_board="acme")])
     assert run(settings, adapter)["new_jobs"] == 2

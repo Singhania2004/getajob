@@ -35,6 +35,7 @@ from starlette.responses import (
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from getajob.adapters.company_boards import Company
 from getajob.ai.provider import get_provider
 from getajob.ai.worker import Worker
 from getajob.config import Settings
@@ -80,7 +81,7 @@ GROUPS = {  # every stored job is in exactly one, so the numbers add up
     "closed": ("Closed", "The advert is gone."),
 }  # fmt: skip
 COOKIE = "getajob_filters"
-_COMPANY_PAGES = {"greenhouse", "lever"}
+_COMPANY_PAGES = set(get_args(Company.model_fields["ats"].annotation))
 _CSP = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
 _CSP += "img-src 'self' data:; font-src 'self'; form-action 'self'; "
 _CSP += "base-uri 'none'; frame-ancestors 'none'"

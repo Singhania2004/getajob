@@ -77,7 +77,7 @@ def test_unknown_country_is_reported_not_guessed(settings):
 
 
 def test_remote_searches_cover_the_country_once(settings):
-    settings.jobspy.sites = ["indeed"]
+    settings.jobspy.sites = ["glassdoor"]
     wanted = search(
         locations=places("Lyon, France", "Paris, France"), work_modes=places("remote", "onsite")
     )
@@ -90,7 +90,7 @@ def test_remote_searches_cover_the_country_once(settings):
 
 
 def test_a_city_or_remote_searches_both_in_turn(settings):
-    settings.jobspy.sites = ["indeed"]
+    settings.jobspy.sites = ["glassdoor"]
     wish = {"roles": ["Chef", "Baker"], "locations": places("Lyon, France")}
 
     def asked(**modes):
@@ -115,7 +115,45 @@ def test_rows_become_jobs_without_invented_facts(settings, scrape):
     assert (first.salary_min, first.salary_max, first.salary_period) == (2000, None, "month")
     assert first.work_mode is None  # "not flagged remote" is not "on-site"
     assert second.salary_min is None  # the board's estimate is not the employer's offer
-    assert calls[0]["proxies"] is None and calls[0]["results_wanted"] == 20
+    assert calls[0]["proxies"] is None and calls[0]["results_wanted"] == 10
+
+
+def test_roles_are_combined_where_the_board_understands_it(settings):
+    settings.jobspy.sites = ["linkedin", "indeed"]
+    wish = {"roles": ["Pastry Chef", "Junior Pastry Chef", "Chef Intern"]}
+    wish["locations"] = places("Lyon, France", "Paris, France")
+
+    def asked(**more):
+        tasks, _ = JobSpyAdapter(settings).tasks([search(**wish, **more)])
+        assert len({t.key for t in tasks}) == len(tasks)
+        return [t.params["term"] for t in tasks if t.params["location"] == "Lyon, France"]
+
+    assert asked() == ['("Pastry Chef")', 'title:("Pastry Chef")']
+    junior, every, *_ = asked(seniority=places("entry"))
+    assert junior.startswith('("Pastry Chef" OR "Chef Intern") AND (intern OR ')
+    assert every == '("Pastry Chef")'  # "Chef" alone would match far too much
+
+
+def test_indeed_also_asks_for_a_town_next_to_a_city_that_shares_its_states_name(settings):
+    settings.jobspy.sites = ["indeed"]
+
+    def asked(place):
+        tasks, _ = JobSpyAdapter(settings).tasks([search(locations=places(place))])
+        return [t.params["location"] for t in tasks]
+
+    assert asked("Delhi NCR, India") == ["Delhi NCR, India", "Faridabad, India"]
+    assert asked("Lyon, France") == ["Lyon, France"]
+
+
+def test_linkedin_takes_more_pages_only_through_proxies(settings, scrape):
+    calls, replies = scrape
+    settings.jobspy.proxies = ["p1.test:80"]
+    replies.append(frame([ROW]))
+    adapter = JobSpyAdapter(settings)
+    adapter.fetch(adapter.tasks([search()])[0][0])
+    assert calls[0]["results_wanted"] > 10
+    assert settings.delay_for("linkedin") > settings.delay_for("linkedin:pages")
+    assert settings.delay_for("naukri:pages") == settings.discovery.delay_seconds
 
 
 def test_block_is_detected_retried_on_next_proxy_and_credentials_hidden(settings, scrape):
@@ -179,6 +217,24 @@ def test_lever(companies):
     job = adapter.fetch(task).jobs[0]
     assert job.employment_types == ["full_time"] and job.work_mode == "hybrid"
     assert job.salary_period == "year" and "You have\n- Knives" in job.description
+
+
+@respx.mock
+def test_ashby(settings):
+    settings.companies_path.write_text(
+        '[[company]]\nname = "Acme"\nats = "ashby"\nboard = "acme"\n', encoding="utf-8"
+    )
+    adapter = CompanyBoardAdapter(settings)
+    job = {
+        "id": "u1", "title": "Chef", "jobUrl": "https://as.test/u1", "location": "Lyon",
+        "address": {"postalAddress": {"addressCountry": "France"}}, "isRemote": False,
+        "workplaceType": "OnSite", "employmentType": "FullTime", "descriptionPlain": "Cook.",
+        "publishedAt": "2026-01-02T03:04:05+00:00", "secondaryLocations": [{"location": "Nice"}],
+    }  # fmt: skip
+    respx.get(host="api.ashbyhq.com").respond(json={"jobs": [job, job | {"isListed": False}]})
+    [found] = adapter.fetch(adapter.tasks([])[0][0]).jobs
+    assert found.locations == ["Lyon, France", "Nice"] and found.work_mode == "onsite"
+    assert found.employment_types == ["full_time"] and found.posted_at == date(2026, 1, 2)
 
 
 @respx.mock

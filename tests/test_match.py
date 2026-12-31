@@ -206,3 +206,22 @@ def test_a_nearby_town_counts_unless_the_user_was_firm():
     assert fit("Bradford, ENG, UK", "prefer") == "match"
     assert fit("Bradford, ENG, UK", "must") == "elsewhere"
     assert fit("London, UK", "prefer") == "elsewhere"
+
+
+def test_an_area_is_its_city_and_the_towns_around_it():
+    def status(job_place, wanted="Delhi NCR, India", strength="prefer"):
+        wish = search(locations={"values": [wanted], "strength": strength})
+        return location_fit([job_place], None, wish).status
+
+    for strength in ("prefer", "must"):
+        assert status("Gurugram, India", strength=strength) == "match"
+        assert status("Chennai, India", strength=strength) == "elsewhere"
+    assert status("Greater Delhi Area", "Delhi, India") == "match"
+    assert status("HR, India") == "unknown"  # a state next to Delhi, without the town
+    assert status("Oakland, USA", "Bay Area, USA") == "unknown"  # never all of the USA
+
+
+def test_stated_years_say_more_than_a_word_in_the_title():
+    entry = search(seniority={"values": ["entry"]})
+    assert level_fit(entry, "Trainer cum Centre Lead", "0-1 years", None).status == "ok"
+    assert level_fit(entry, "Team Lead", "0-8 years", None).status == "too_senior"

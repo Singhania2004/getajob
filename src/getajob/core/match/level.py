@@ -103,7 +103,9 @@ def level_fit(
     ranks = [LEVELS.index(w) for w in wanted]
     ceiling = max(_YEARS[w][1] for w in wanted)
     floor = min(_YEARS[w][0] for w in wanted)
-    if level and LEVELS.index(level) > max(max(ranks), LEVELS.index("mid")):
+    # "Trainer cum Centre Lead, 0-1 years": stated years say more than a word in the title.
+    beginner = demand and demand.maximum is not None and demand.maximum <= ceiling
+    if level and not beginner and LEVELS.index(level) > max(max(ranks), LEVELS.index("mid")):
         return LevelFit("too_senior", asks or _role(level))
     if level and LEVELS.index(level) < min(ranks) and min(ranks) >= LEVELS.index("mid"):
         return LevelFit("too_junior", _role(level))

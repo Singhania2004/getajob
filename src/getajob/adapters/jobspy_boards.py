@@ -8,6 +8,8 @@ from typing import Any
 
 from getajob.adapters.base import FetchResult, RawJob, Task, employment_types
 from getajob.config import Settings
+from getajob.core.match.fit import LEVEL_WORDS
+from getajob.core.match.places import neighbour
 from getajob.core.search.schema import JobSearch
 
 log = logging.getLogger("getajob.adapters.jobspy")
@@ -24,6 +26,10 @@ _COVERAGE = {
 }  # fmt: skip
 _NEEDS_COUNTRY = {"indeed", "glassdoor", *_COVERAGE}
 _IGNORES_REMOTE = {"linkedin", "naukri"}
+# Boards that understand OR: one request can ask for every role instead of one each.
+_COMBINES = {"linkedin", "indeed"}
+_LINKEDIN_PAGE = 10  # without a proxy it soon refuses a second page
+_JUNIOR = ["intern", "internship", "trainee", "junior", "graduate", "fresher"]
 _PERIODS = {
     "hourly": "hour", "daily": "day", "weekly": "week", "monthly": "month", "yearly": "year",
 }  # fmt: skip
@@ -40,6 +46,35 @@ def country_of(location: str | None) -> str | None:
         except ValueError:
             continue
     return None
+
+
+def _without_level(role: str) -> str:
+    return " ".join(w for w in role.split() if w.casefold() not in LEVEL_WORDS)
+
+
+def combined_terms(site: str, search: JobSearch) -> list[str]:
+    """All roles in one query; first only junior jobs, if that is the level wanted."""
+
+    def any_of(names: list[str]) -> str:
+        unique = {n.casefold(): n.replace('"', "") for n in names if n}
+        return (" OR " if site == "linkedin" else " or ").join(f'"{n}"' for n in unique.values())
+
+    def titled(names: list[str]) -> str:
+        return f"({any_of(names)})" if site == "linkedin" else f"title:({any_of(names)})"
+
+    plain = [r for r in search.roles if _without_level(r) == r]
+    subjects = []
+    for role in search.roles:
+        subject = _without_level(role)
+        # "AI" alone, from "AI Intern", would match far too much.
+        subjects.append(subject if " " in subject or role in plain else role)
+    terms = []
+    if {"student", "entry"} & set(search.seniority.values if search.seniority else []):
+        if site == "linkedin":
+            terms.append(f"{titled(subjects)} AND ({' OR '.join(_JUNIOR)})")
+        else:
+            terms.append(f"{titled(subjects)} ({' or '.join(_JUNIOR)})")
+    return [*terms, titled(plain or search.roles)]
 
 
 def _present(value: Any) -> Any:
@@ -69,15 +104,31 @@ class JobSpyAdapter:
                         notes[f"{site} skipped for {search.id!r}: {where}."] = None
                     elif country in _COVERAGE.get(site, {country}):
                         covered.append((location, remote and site not in _IGNORES_REMOTE, country))
+                if site == "indeed":
+                    covered += [
+                        (town, False, country)
+                        for location, remote, country in covered
+                        if location and not remote and (town := neighbour(location))
+                    ]
                 # One run makes only a few of these queries, so alternate between the places.
-                for shift in range(len(covered)):
-                    for n, role in enumerate(search.roles):
-                        location, flag, country = covered[(n + shift) % len(covered)]
-                        parts = (site, role, location or "", "remote" if flag else "")
-                        key = "|".join(parts).casefold()
-                        params = {"term": role, "location": location, "country": country}
-                        params["remote"] = flag
-                        tasks.setdefault(key, Task(site, key, params, search.id))
+                terms = combined_terms(site, search) if site in _COMBINES else search.roles
+                if site in _COMBINES:
+                    # Few enough to pair every query with every place, the junior ones first.
+                    pairs = [(term, place) for term in terms for place in covered]
+                else:
+                    pairs = [
+                        (term, covered[(n + shift) % len(covered)])
+                        for shift in range(len(covered))
+                        for n, term in enumerate(terms)
+                    ]
+                for term, (location, flag, country) in pairs:
+                    # A combined query is long, so its key names it: which one, of which search.
+                    label = f"{search.id}:{terms.index(term)}" if site in _COMBINES else term
+                    parts = (site, label, location or "", "remote" if flag else "")
+                    key = "|".join(parts).casefold()
+                    params = {"term": term, "location": location, "country": country}
+                    params["remote"] = flag
+                    tasks.setdefault(key, Task(site, key, params, search.id))
         return list(tasks.values()), list(notes)
 
     @staticmethod
@@ -127,7 +178,7 @@ class JobSpyAdapter:
                 location=location,
                 is_remote=params["remote"],
                 country_indeed=params["country"],
-                results_wanted=self.limits.results_per_query,
+                results_wanted=self._wanted(site),
                 hours_old=self.limits.hours_old,
                 fetch_description=site in self.config.fetch_description,
                 proxies=proxies,
@@ -142,6 +193,12 @@ class JobSpyAdapter:
             failed.jobs = jobs
             return failed
         return FetchResult(jobs)
+
+    def _wanted(self, site: str) -> int:
+        if site == "linkedin" and not self.config.proxies:
+            return min(_LINKEDIN_PAGE, self.limits.results_per_query)
+        # One combined query replaces many, so it may return more.
+        return self.limits.results_per_query * (2 if site in _COMBINES else 1)
 
     def _failed(self, message: str) -> FetchResult:
         for proxy in self.config.proxies:

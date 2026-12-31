@@ -35,11 +35,21 @@ class Discovery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     hours_old: int = Field(default=168, ge=1)
+    # Longer for employers' own pages: a job still listed there is usually still open.
+    company_days_old: int = Field(default=15, ge=1)
     results_per_query: int = Field(default=20, ge=1, le=100)
     max_queries_per_source: int = Field(default=6, ge=1)
     delay_seconds: float = Field(default=2.0, ge=0)
-    # LinkedIn answers bursts with HTTP 429.
-    source_delays: dict[str, float] = {"linkedin": 15.0}
+    # LinkedIn allows about one search a minute. Its job pages (":pages") are counted separately.
+    source_delays: dict[str, float] = {
+        "linkedin": 60.0,
+        "linkedin:pages": 15.0,
+        "eightfold": 10.0,
+        "greenhouse": 0.5,
+        "lever": 0.5,
+        "ashby": 0.5,
+        "smartrecruiters": 1.0,
+    }
     max_seconds: int = Field(default=90, ge=5)
     max_details: int = Field(default=15, ge=0)
     companies_file: Path = Path("companies.toml")
@@ -116,7 +126,8 @@ class Settings(BaseModel):
         return self.data_dir / "searches.yaml"
 
     def delay_for(self, source: str) -> float:
-        return self.discovery.source_delays.get(source, self.discovery.delay_seconds)
+        delays = self.discovery.source_delays
+        return delays.get(source, delays.get(source.split(":")[0], self.discovery.delay_seconds))
 
     @property
     def companies_path(self) -> Path:
