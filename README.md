@@ -12,28 +12,43 @@ A personal, local-first AI job-search agent, used from a private web page on you
 
 ## Start from scratch
 
-You need Windows, [Git](https://git-scm.com), [uv](https://docs.astral.sh/uv/) and [Claude Code](https://code.claude.com) with a Claude plan. No API key.
+You need Windows and [Claude Code](https://code.claude.com) with a paid Claude plan. No API key.
 
-**1. Install** (PowerShell)
+**1. Install.** Open PowerShell in the folder where you want it and paste:
+
+```powershell
+irm https://raw.githubusercontent.com/Singhania2004/getajob/main/install.ps1 | iex
+```
+
+This makes a `getajob` folder there with everything inside. It also installs [uv](https://docs.astral.sh/uv/), which brings Python, if you don't have it. You can [read the script](install.ps1) first.
+
+**2. Sign in to Claude Code** once: type `claude` and follow the steps.
+
+**3. Start it** from the `getajob` folder, either way:
+
+- `uv run getajob open` opens the page in your browser.
+- `claude` starts a chat; approve the getajob tools once. See [Using it from Claude Code](#using-it-from-claude-code-optional).
+
+On the page:
+
+1. **Profile:** add your resume, and GitHub or portfolio if you have them. Choose *Build my profile*, then correct anything that is wrong.
+2. **What I want:** describe the job in your own words and answer what is still open.
+3. **Find new jobs**, then **Review new jobs**.
+4. Choose **Make my resume** on a job you like. Check the files, then apply on the employer's site.
+
+**To update,** close getajob and paste the same line in the same place. Only the code is replaced; your profile, jobs, resumes, settings and company list stay, and the database is backed up first. **To remove it,** turn off the daily search, then delete the folder.
+
+<details><summary>Set it up with Git instead, to change the code</summary>
 
 ```powershell
 git clone https://github.com/Singhania2004/getajob.git
 cd getajob
 uv sync
 copy config.example.toml config.toml
-copy companies.example.toml companies.toml
 ```
 
-In `config.toml`, delete the example `github_username` and `portfolio_url` lines; you can enter yours on the page.
-
-**2. Sign in to Claude Code** once: type `claude` and follow the steps.
-
-**3. Open the page:** `uv run getajob open`. Then, on the page:
-
-1. **Profile:** add your resume, and GitHub or portfolio if you have them. Choose *Build my profile*, then correct anything that is wrong.
-2. **What I want:** describe the job in your own words and answer what is still open.
-3. **Find new jobs**, then **Review new jobs**.
-4. Choose **Make my resume** on a job you like. Check the files, then apply on the employer's site.
+Update with `git pull`.
+</details>
 
 ## Everyday use
 
@@ -152,7 +167,7 @@ uv run getajob jobs --search <search-id>     # list what is stored
 - **Unrelated jobs** still turn up, because some boards search the whole advert: *"AI Intern"* also finds a marketing intern at an AI company. One that mentions your kind of work in neither its title nor its text is ruled out without using the AI; the quick read puts the rest under *Weak match*.
 - **Internships and full-time jobs** can have different places: say so when you describe what you want (*"internships only in Delhi, full-time also in Bengaluru"*). Each run searches for both in equal parts.
 - **Areas** work as places: *"Delhi NCR"* or *"Greater Boston"* means the city and the towns around it.
-- **Company career pages** are checked directly: boards on Greenhouse, Lever, Ashby and SmartRecruiters, and large employers' own sites (Eightfold, Phenom, Oracle, Amazon, Google), which are searched for your roles in your country. Copy `companies.example.toml` to `companies.toml` and add companies; it explains how to find each entry. Only jobs posted in the last 15 days are added (`discovery.company_days_old`); job boards use `discovery.hours_old`, 7 days. Workday sites are not supported.
+- **Company career pages** are checked directly: boards on Greenhouse, Lever, Ashby and SmartRecruiters, and large employers' own sites (Eightfold, Phenom, Oracle, Amazon, Google), which are searched for your roles in your country. `companies.toml` comes with over 200 companies, mostly ones hiring in India; add or remove any. It explains how to find each entry. Only jobs posted in the last 15 days are added (`discovery.company_days_old`); job boards use `discovery.hours_old`, 7 days. Workday sites are not supported.
 - **Duplicates** are merged when company, title, and description or city agree. If in doubt they stay separate.
 - **Closed jobs** disappear once they leave a company's page, or after 30 days without being seen on a board. After each search, the jobs on **Today** that it did not see are also checked, employer's page first, and closed ones removed. Indeed and Glassdoor do not let programs open their job pages, so many cards say *Could not confirm it is still open*.
 - **New** marks jobs first found by the latest search. Tick *New since last search* under **Filter** to see only those; look under **Waiting** too, because **Today** needs a review first.
@@ -216,7 +231,7 @@ There is no "ATS score": each checker invents its own.
 
 To restore a backup, close the page and disconnect the MCP server, delete `getajob.db-wal` and `getajob.db-shm` if they exist, then copy the backup over `getajob.db`.
 
-`config.toml`, `companies.toml`, `data/` and `resume/` are excluded from git.
+`config.toml`, `data/` and `resume/` are excluded from git.
 
 ## Layout
 
@@ -252,4 +267,8 @@ tests/
 4. Help with applying (resume and cover letter that cite your profile, referral messages, interview prep) ✅
 5. Everything on the web page, with Claude Code in the background ✅
 6. Other AI services by API key: Groq, Gemini, Ollama, any OpenAI-compatible one
-7. Runs itself: daily search ✅, more company systems ✅, an easy installer
+7. Runs itself: daily search ✅, more company systems ✅, easy install ✅
+
+## License
+
+[MIT](LICENSE)

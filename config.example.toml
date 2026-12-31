@@ -6,8 +6,8 @@ log_level = "INFO"     # DEBUG | INFO | WARNING | ERROR
 
 [profile]
 resume_dir = "resume"  # newest PDF/DOCX in this folder is used
-github_username = "your-username"
-portfolio_url = "https://example.com"
+# github_username = "your-username"  # both can also be entered on the page
+# portfolio_url = "https://example.com"
 primary_source = "resume"  # wins when your sources disagree: resume | portfolio | github
 
 [discovery]

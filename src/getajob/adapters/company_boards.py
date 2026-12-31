@@ -39,7 +39,7 @@ class Company(BaseModel):
     # The name in the board's URL or, for the employers' own sites, the site's host name.
     board: str = Field(pattern=r"^[A-Za-z0-9._-]+$")
     region: Literal["us", "eu"] = "us"  # only Lever has a separate EU host
-    site: str | None = Field(None, pattern=r"^[A-Za-z0-9._-]+$")  # see companies.example.toml
+    site: str | None = Field(None, pattern=r"^[A-Za-z0-9._-]+$")  # see companies.toml
     site_path: str | None = Field(None, pattern=r"^[A-Za-z0-9._-]+$")
 
     @model_validator(mode="after")

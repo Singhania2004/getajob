@@ -9,7 +9,6 @@ build/
 
 # Local, personal data - never commit
 config.toml
-companies.toml
 .env
 data/
 resume/

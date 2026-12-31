@@ -1,0 +1,1204 @@
+# Companies whose own career pages are checked directly. Add or remove any you like: the list
+# leans towards employers hiring in India. An update of getajob never changes this file.
+#
+# To add one, open a company's careers page and look at where its job links lead:
+#   boards.greenhouse.io/<board>  or  job-boards.greenhouse.io/<board>  -> ats = "greenhouse"
+#   jobs.lever.co/<board>                                               -> ats = "lever"
+#   jobs.eu.lever.co/<board>                             -> ats = "lever", region = "eu"
+#   jobs.ashbyhq.com/<board>                                            -> ats = "ashby"
+#   jobs.smartrecruiters.com/<board>                                    -> ats = "smartrecruiters"
+#
+# Large employers' own sites are searched for your roles and country. `board` is the host name:
+#   <host>/careers/job/<number>        -> ats = "eightfold", site = the company's domain
+#   <host>/global/en/job/<number>      -> ats = "phenom"
+#   <host>/hcmUI/CandidateExperience/en/sites/<path>/job/<number>
+#                                      -> ats = "oracle", site_path = "<path>", and site = the
+#                                         data-sitenumber in that page's source, like "CX_1"
+#   www.amazon.jobs                    -> ats = "amazon"
+#   www.google.com                     -> ats = "google"
+#
+# Then add an entry like these:
+#   [[company]]                            [[company]]
+#   name = "Example Company"               name = "Example Group"
+#   ats = "greenhouse"                     ats = "eightfold"
+#   board = "examplecompany"               board = "jobs.example.com"
+#                                          site = "example.com"
+
+[[company]]
+name = "Razorpay"
+ats = "greenhouse"
+board = "razorpaysoftwareprivatelimited"
+
+[[company]]
+name = "Groww"
+ats = "greenhouse"
+board = "groww"
+
+[[company]]
+name = "Stripe"
+ats = "greenhouse"
+board = "stripe"
+
+[[company]]
+name = "Databricks"
+ats = "greenhouse"
+board = "databricks"
+
+[[company]]
+name = "InMobi"
+ats = "greenhouse"
+board = "inmobi"
+
+[[company]]
+name = "Coinbase"
+ats = "greenhouse"
+board = "coinbase"
+
+[[company]]
+name = "Rubrik"
+ats = "greenhouse"
+board = "rubrik"
+
+[[company]]
+name = "Paytm"
+ats = "lever"
+board = "paytm"
+
+[[company]]
+name = "CRED"
+ats = "lever"
+board = "cred"
+
+[[company]]
+name = "Meesho"
+ats = "lever"
+board = "meesho"
+
+[[company]]
+name = "Zeta"
+ats = "lever"
+board = "zeta"
+
+# Employers with their own career sites, added 30 Dec 2026
+
+[[company]]
+name = "Amazon"
+ats = "amazon"
+board = "www.amazon.jobs"
+
+[[company]]
+name = "Google"
+ats = "google"
+board = "www.google.com"
+
+[[company]]
+name = "Microsoft"
+ats = "eightfold"
+board = "apply.careers.microsoft.com"
+site = "microsoft.com"
+
+[[company]]
+name = "Qualcomm"
+ats = "eightfold"
+board = "careers.qualcomm.com"
+site = "qualcomm.com"
+
+[[company]]
+name = "Micron"
+ats = "eightfold"
+board = "careers.micron.com"
+site = "micron.com"
+
+[[company]]
+name = "Morgan Stanley"
+ats = "eightfold"
+board = "morganstanley.eightfold.ai"
+site = "morganstanley.com"
+
+[[company]]
+name = "Citi"
+ats = "eightfold"
+board = "citi.eightfold.ai"
+site = "citi.com"
+
+[[company]]
+name = "Ericsson"
+ats = "eightfold"
+board = "jobs.ericsson.com"
+site = "ericsson.com"
+
+[[company]]
+name = "Lam Research"
+ats = "eightfold"
+board = "careers.lamresearch.com"
+site = "lamresearch.com"
+
+[[company]]
+name = "PayPal"
+ats = "eightfold"
+board = "paypal.eightfold.ai"
+site = "paypal.com"
+
+[[company]]
+name = "Nvidia"
+ats = "eightfold"
+board = "jobs.nvidia.com"
+site = "nvidia.com"
+
+[[company]]
+name = "STMicroelectronics"
+ats = "eightfold"
+board = "stmicroelectronics.eightfold.ai"
+site = "stmicroelectronics.com"
+
+[[company]]
+name = "Dolby"
+ats = "eightfold"
+board = "jobs.dolby.com"
+site = "dolby.com"
+
+[[company]]
+name = "HP"
+ats = "eightfold"
+board = "apply.hp.com"
+site = "hp.com"
+
+[[company]]
+name = "Applied Materials"
+ats = "eightfold"
+board = "careers.appliedmaterials.com"
+site = "appliedmaterials.com"
+
+[[company]]
+name = "Autodesk"
+ats = "eightfold"
+board = "autodesk.eightfold.ai"
+site = "autodesk.com"
+
+[[company]]
+name = "Adobe"
+ats = "phenom"
+board = "careers.adobe.com"
+
+[[company]]
+name = "Mastercard"
+ats = "phenom"
+board = "careers.mastercard.com"
+
+[[company]]
+name = "GE HealthCare"
+ats = "phenom"
+board = "careers.gehealthcare.com"
+
+[[company]]
+name = "Cisco"
+ats = "phenom"
+board = "careers.cisco.com"
+
+[[company]]
+name = "Thermo Fisher"
+ats = "phenom"
+board = "jobs.thermofisher.com"
+
+[[company]]
+name = "FIS"
+ats = "phenom"
+board = "careers.fisglobal.com"
+
+[[company]]
+name = "HPE"
+ats = "phenom"
+board = "careers.hpe.com"
+
+[[company]]
+name = "eBay"
+ats = "phenom"
+board = "jobs.ebayinc.com"
+
+[[company]]
+name = "State Street"
+ats = "phenom"
+board = "careers.statestreet.com"
+
+[[company]]
+name = "BCG"
+ats = "phenom"
+board = "careers.bcg.com"
+
+[[company]]
+name = "Quest Global"
+ats = "phenom"
+board = "careers.quest-global.com"
+
+[[company]]
+name = "GE Aerospace"
+ats = "phenom"
+board = "careers.geaerospace.com"
+
+[[company]]
+name = "JPMorgan Chase"
+ats = "oracle"
+board = "jpmc.fa.oraclecloud.com"
+site = "CX_1001"
+
+[[company]]
+name = "Oracle"
+ats = "oracle"
+board = "eeho.fa.us2.oraclecloud.com"
+site = "CX_45001"
+site_path = "jobsearch"
+
+[[company]]
+name = "Texas Instruments"
+ats = "oracle"
+board = "edbz.fa.us2.oraclecloud.com"
+site = "CX"
+
+[[company]]
+name = "Honeywell"
+ats = "oracle"
+board = "ibqbjb.fa.ocs.oraclecloud.com"
+site = "CX_1"
+site_path = "Honeywell"
+
+[[company]]
+name = "Honeywell Aerospace"
+ats = "oracle"
+board = "icfcjb.fa.ocs.oraclecloud.com"
+site = "CX_4001"
+site_path = "Aerospace"
+
+[[company]]
+name = "BNY"
+ats = "oracle"
+board = "eofe.fa.us2.oraclecloud.com"
+site = "CX_3001"
+site_path = "CX_1001"
+
+[[company]]
+name = "Nokia"
+ats = "oracle"
+board = "fa-evmr-saasfaprod1.fa.ocs.oraclecloud.com"
+site = "CX_1"
+
+[[company]]
+name = "American Express"
+ats = "oracle"
+board = "egug.fa.us2.oraclecloud.com"
+site = "CX_1"
+
+[[company]]
+name = "Zensar"
+ats = "oracle"
+board = "fa-etvl-saasfaprod1.fa.ocs.oraclecloud.com"
+site = "CX_1"
+
+[[company]]
+name = "EXL"
+ats = "oracle"
+board = "fa-ewjt-saasfaprod1.fa.ocs.oraclecloud.com"
+site = "CX_2"
+
+[[company]]
+name = "KPMG Global Services"
+ats = "oracle"
+board = "ejgk.fa.em2.oraclecloud.com"
+site = "CX_3"
+
+[[company]]
+name = "Emerson"
+ats = "oracle"
+board = "hdjq.fa.us2.oraclecloud.com"
+site = "CX_1"
+
+# Startups and product companies hiring in India, checked 30 Dec 2026
+
+[[company]]
+name = "6sense"
+ats = "greenhouse"
+board = "6sense"
+
+[[company]]
+name = "Acceldata"
+ats = "lever"
+board = "acceldata"
+
+[[company]]
+name = "AiPrise"
+ats = "ashby"
+board = "aiprise"
+
+[[company]]
+name = "Airbnb"
+ats = "greenhouse"
+board = "airbnb"
+
+[[company]]
+name = "Airwallex"
+ats = "ashby"
+board = "airwallex"
+
+[[company]]
+name = "AlphaGrep Securities"
+ats = "greenhouse"
+board = "alphagrepsecurities"
+
+[[company]]
+name = "AlphaSense"
+ats = "greenhouse"
+board = "alphasense"
+
+[[company]]
+name = "Anaplan"
+ats = "greenhouse"
+board = "anaplan"
+
+[[company]]
+name = "Anthropic"
+ats = "greenhouse"
+board = "anthropic"
+
+[[company]]
+name = "Anyscale"
+ats = "ashby"
+board = "anyscale"
+
+[[company]]
+name = "Apollo.io"
+ats = "ashby"
+board = "apollo"
+
+[[company]]
+name = "Appen"
+ats = "greenhouse"
+board = "appen"
+
+[[company]]
+name = "Appian Corporation"
+ats = "greenhouse"
+board = "appian"
+
+[[company]]
+name = "AQR"
+ats = "greenhouse"
+board = "aqr"
+
+[[company]]
+name = "Arista Networks"
+ats = "smartrecruiters"
+board = "AristaNetworks"
+
+[[company]]
+name = "Atlan"
+ats = "ashby"
+board = "atlan"
+
+[[company]]
+name = "Aviatrix"
+ats = "greenhouse"
+board = "aviatrix"
+
+[[company]]
+name = "Bitwarden"
+ats = "greenhouse"
+board = "bitwarden"
+
+[[company]]
+name = "Blend360"
+ats = "smartrecruiters"
+board = "Blend360"
+
+[[company]]
+name = "Bolna"
+ats = "ashby"
+board = "bolna"
+
+[[company]]
+name = "Bosch Group"
+ats = "smartrecruiters"
+board = "BoschGroup"
+
+[[company]]
+name = "Bosch-HomeComfort"
+ats = "smartrecruiters"
+board = "Bosch-HomeComfort"
+
+[[company]]
+name = "Bureau"
+ats = "ashby"
+board = "bureau"
+
+[[company]]
+name = "C3 AI"
+ats = "greenhouse"
+board = "c3iot"
+
+[[company]]
+name = "Celonis"
+ats = "greenhouse"
+board = "celonis"
+
+[[company]]
+name = "Cerebras Systems"
+ats = "ashby"
+board = "cerebras"
+
+[[company]]
+name = "ClickHouse"
+ats = "ashby"
+board = "clickhouse"
+
+[[company]]
+name = "CloudBees"
+ats = "ashby"
+board = "cloudbees"
+
+[[company]]
+name = "CloudSEK"
+ats = "greenhouse"
+board = "cloudsek"
+
+[[company]]
+name = "CodeRabbit"
+ats = "ashby"
+board = "coderabbit"
+
+[[company]]
+name = "Commure"
+ats = "ashby"
+board = "commure"
+
+[[company]]
+name = "Commvault"
+ats = "greenhouse"
+board = "commvault"
+
+[[company]]
+name = "Continental"
+ats = "smartrecruiters"
+board = "Continental"
+
+[[company]]
+name = "Couchbase, Inc."
+ats = "greenhouse"
+board = "couchbaseinc"
+
+[[company]]
+name = "Coupa"
+ats = "lever"
+board = "coupa"
+
+[[company]]
+name = "Coupang"
+ats = "greenhouse"
+board = "coupang"
+
+[[company]]
+name = "Crunchyroll, LLC"
+ats = "greenhouse"
+board = "crunchyroll"
+
+[[company]]
+name = "CynLr"
+ats = "ashby"
+board = "cynlr"
+
+[[company]]
+name = "Deliveroo"
+ats = "greenhouse"
+board = "deliveroo"
+
+[[company]]
+name = "Demandbase"
+ats = "ashby"
+board = "demandbase"
+
+[[company]]
+name = "DigitalOcean"
+ats = "greenhouse"
+board = "digitalocean98"
+
+[[company]]
+name = "Dozee"
+ats = "lever"
+board = "dozee"
+
+[[company]]
+name = "Druva"
+ats = "greenhouse"
+board = "druva"
+
+[[company]]
+name = "Egen"
+ats = "lever"
+board = "egen"
+
+[[company]]
+name = "Ema"
+ats = "ashby"
+board = "ema"
+
+[[company]]
+name = "Encord"
+ats = "ashby"
+board = "encord"
+
+[[company]]
+name = "Endava"
+ats = "smartrecruiters"
+board = "Endava"
+
+[[company]]
+name = "Endor Labs"
+ats = "greenhouse"
+board = "endorlabs"
+
+[[company]]
+name = "Enterpret"
+ats = "greenhouse"
+board = "enterpret"
+
+[[company]]
+name = "Entrata"
+ats = "lever"
+board = "entrata"
+
+[[company]]
+name = "Everpure"
+ats = "greenhouse"
+board = "purestorage"
+
+[[company]]
+name = "Experian"
+ats = "smartrecruiters"
+board = "Experian"
+
+[[company]]
+name = "Extreme Networks"
+ats = "lever"
+board = "extremenetworks"
+
+[[company]]
+name = "Fam (FamPay)"
+ats = "lever"
+board = "fampay"
+
+[[company]]
+name = "Five9"
+ats = "greenhouse"
+board = "five9"
+
+[[company]]
+name = "Fivetran"
+ats = "greenhouse"
+board = "fivetran"
+
+[[company]]
+name = "Freshworks"
+ats = "smartrecruiters"
+board = "Freshworks"
+
+[[company]]
+name = "GitLab"
+ats = "greenhouse"
+board = "gitlab"
+
+[[company]]
+name = "Glance"
+ats = "greenhouse"
+board = "glance"
+
+[[company]]
+name = "Glean"
+ats = "greenhouse"
+board = "gleanwork"
+
+[[company]]
+name = "Grab"
+ats = "smartrecruiters"
+board = "Grab"
+
+[[company]]
+name = "Graviton Research Capital LLP"
+ats = "greenhouse"
+board = "gravitonresearchcapital"
+
+[[company]]
+name = "HackerOne"
+ats = "ashby"
+board = "hackerone"
+
+[[company]]
+name = "HackerRank"
+ats = "greenhouse"
+board = "hackerrank"
+
+[[company]]
+name = "Handshake"
+ats = "ashby"
+board = "handshake"
+
+[[company]]
+name = "Harness"
+ats = "greenhouse"
+board = "harnessinc"
+
+[[company]]
+name = "Harvey"
+ats = "ashby"
+board = "harvey"
+
+[[company]]
+name = "Headout"
+ats = "ashby"
+board = "headout"
+
+[[company]]
+name = "Hevo Data"
+ats = "lever"
+board = "hevodata"
+
+[[company]]
+name = "HighRadius"
+ats = "greenhouse"
+board = "highradius"
+
+[[company]]
+name = "Hitachi Solutions"
+ats = "smartrecruiters"
+board = "HitachiSolutions"
+
+[[company]]
+name = "Hudson River Trading"
+ats = "greenhouse"
+board = "wehrtyou"
+
+[[company]]
+name = "IMC"
+ats = "greenhouse"
+board = "imc"
+
+[[company]]
+name = "Instawork"
+ats = "greenhouse"
+board = "instawork"
+
+[[company]]
+name = "Intuitive"
+ats = "smartrecruiters"
+board = "Intuitive"
+
+[[company]]
+name = "ION Group"
+ats = "lever"
+board = "ion"
+
+[[company]]
+name = "ixigo"
+ats = "smartrecruiters"
+board = "Ixigo"
+
+[[company]]
+name = "JFrog"
+ats = "greenhouse"
+board = "jfrog"
+
+[[company]]
+name = "Jumio"
+ats = "greenhouse"
+board = "jumio"
+
+[[company]]
+name = "Jump Trading"
+ats = "greenhouse"
+board = "jumptrading"
+
+[[company]]
+name = "Karat"
+ats = "greenhouse"
+board = "karat"
+
+[[company]]
+name = "Karya"
+ats = "greenhouse"
+board = "karya"
+
+[[company]]
+name = "Kaseya"
+ats = "greenhouse"
+board = "kaseya"
+
+[[company]]
+name = "KKR"
+ats = "greenhouse"
+board = "stage"
+
+[[company]]
+name = "Komodo Health"
+ats = "greenhouse"
+board = "komodohealth"
+
+[[company]]
+name = "Kong"
+ats = "ashby"
+board = "kong"
+
+[[company]]
+name = "Lendingkart"
+ats = "smartrecruiters"
+board = "Lendingkart"
+
+[[company]]
+name = "LinkedIn"
+ats = "smartrecruiters"
+board = "LinkedIn3"
+
+[[company]]
+name = "Lookout"
+ats = "greenhouse"
+board = "lookout"
+
+[[company]]
+name = "Lyzr"
+ats = "ashby"
+board = "lyzr"
+
+[[company]]
+name = "MasterControl"
+ats = "greenhouse"
+board = "mastercontrol"
+
+[[company]]
+name = "Matillion"
+ats = "lever"
+board = "matillion"
+
+[[company]]
+name = "Mindtickle"
+ats = "lever"
+board = "mindtickle"
+
+[[company]]
+name = "MongoDB"
+ats = "greenhouse"
+board = "mongodb"
+
+[[company]]
+name = "Nagarro"
+ats = "smartrecruiters"
+board = "Nagarro1"
+
+[[company]]
+name = "Navan"
+ats = "greenhouse"
+board = "tripactions"
+
+[[company]]
+name = "Netomi"
+ats = "lever"
+board = "netomi"
+
+[[company]]
+name = "Netradyne"
+ats = "greenhouse"
+board = "netradyne"
+
+[[company]]
+name = "Netskope"
+ats = "greenhouse"
+board = "netskope"
+
+[[company]]
+name = "New Relic"
+ats = "greenhouse"
+board = "newrelic"
+
+[[company]]
+name = "NielsenIQ"
+ats = "smartrecruiters"
+board = "NielsenIQ"
+
+[[company]]
+name = "Nium"
+ats = "lever"
+board = "nium"
+
+[[company]]
+name = "OakNorth"
+ats = "ashby"
+board = "oaknorth"
+
+[[company]]
+name = "Okta"
+ats = "greenhouse"
+board = "okta"
+
+[[company]]
+name = "OneTrust"
+ats = "greenhouse"
+board = "onetrust"
+
+[[company]]
+name = "OpenAI"
+ats = "ashby"
+board = "openai"
+
+[[company]]
+name = "Oportun"
+ats = "greenhouse"
+board = "oportun"
+
+[[company]]
+name = "Outreach"
+ats = "lever"
+board = "outreach"
+
+[[company]]
+name = "Paxos"
+ats = "ashby"
+board = "paxos"
+
+[[company]]
+name = "Payoneer"
+ats = "greenhouse"
+board = "payoneer"
+
+[[company]]
+name = "Point72"
+ats = "greenhouse"
+board = "point72"
+
+[[company]]
+name = "Poshmark"
+ats = "ashby"
+board = "poshmark"
+
+[[company]]
+name = "project44"
+ats = "greenhouse"
+board = "project44"
+
+[[company]]
+name = "PubMatic"
+ats = "greenhouse"
+board = "pubmatic"
+
+[[company]]
+name = "QAD, Inc."
+ats = "smartrecruiters"
+board = "QADInc"
+
+[[company]]
+name = "Qube Research & Technologies"
+ats = "greenhouse"
+board = "quberesearchandtechnologies"
+
+[[company]]
+name = "Quince"
+ats = "greenhouse"
+board = "quince"
+
+[[company]]
+name = "Safe Security"
+ats = "lever"
+board = "safe"
+
+[[company]]
+name = "Salesloft"
+ats = "greenhouse"
+board = "salesloft"
+
+[[company]]
+name = "SambaNova"
+ats = "greenhouse"
+board = "sambanovasystems"
+
+[[company]]
+name = "Samsara"
+ats = "greenhouse"
+board = "samsara"
+
+[[company]]
+name = "Sardine"
+ats = "ashby"
+board = "sardine"
+
+[[company]]
+name = "Sarvam AI"
+ats = "ashby"
+board = "sarvam"
+
+[[company]]
+name = "Saviynt"
+ats = "lever"
+board = "saviynt"
+
+[[company]]
+name = "Scopely"
+ats = "greenhouse"
+board = "scopely"
+
+[[company]]
+name = "Sezzle"
+ats = "greenhouse"
+board = "sezzle"
+
+[[company]]
+name = "Sia"
+ats = "smartrecruiters"
+board = "Sia"
+
+[[company]]
+name = "Sigmoid"
+ats = "greenhouse"
+board = "sigmoid"
+
+[[company]]
+name = "SigNoz"
+ats = "ashby"
+board = "signoz"
+
+[[company]]
+name = "Simpplr"
+ats = "greenhouse"
+board = "simpplr"
+
+[[company]]
+name = "SingleStore"
+ats = "greenhouse"
+board = "singlestore"
+
+[[company]]
+name = "Skyflow"
+ats = "ashby"
+board = "skyflow"
+
+[[company]]
+name = "Smallest.ai"
+ats = "ashby"
+board = "smallest"
+
+[[company]]
+name = "Smarsh"
+ats = "lever"
+board = "smarsh"
+
+[[company]]
+name = "Smartsheet"
+ats = "greenhouse"
+board = "smartsheet"
+
+[[company]]
+name = "Snowflake"
+ats = "ashby"
+board = "snowflake"
+
+[[company]]
+name = "Socure"
+ats = "ashby"
+board = "socure"
+
+[[company]]
+name = "SolarWinds"
+ats = "greenhouse"
+board = "solarwinds"
+
+[[company]]
+name = "Sonatype"
+ats = "lever"
+board = "sonatype"
+
+[[company]]
+name = "Sopra Steria"
+ats = "smartrecruiters"
+board = "SopraSteria1"
+
+[[company]]
+name = "SpotDraft"
+ats = "ashby"
+board = "spotdraft"
+
+[[company]]
+name = "Squarepoint Capital"
+ats = "greenhouse"
+board = "squarepointcapital"
+
+[[company]]
+name = "Starburst"
+ats = "greenhouse"
+board = "starburst"
+
+[[company]]
+name = "StarTree"
+ats = "greenhouse"
+board = "startree"
+
+[[company]]
+name = "Suki"
+ats = "greenhouse"
+board = "suki"
+
+[[company]]
+name = "Sumo Logic"
+ats = "greenhouse"
+board = "sumologic"
+
+[[company]]
+name = "Sutherland"
+ats = "smartrecruiters"
+board = "Sutherland"
+
+[[company]]
+name = "Swiggy"
+ats = "smartrecruiters"
+board = "Swiggy"
+
+[[company]]
+name = "Sysdig"
+ats = "lever"
+board = "sysdig"
+
+[[company]]
+name = "Tala"
+ats = "lever"
+board = "tala"
+
+[[company]]
+name = "Tekion"
+ats = "ashby"
+board = "tekion"
+
+[[company]]
+name = "Thoughtworks"
+ats = "ashby"
+board = "thoughtworks"
+
+[[company]]
+name = "Tide"
+ats = "greenhouse"
+board = "tide"
+
+[[company]]
+name = "Toast"
+ats = "greenhouse"
+board = "toast"
+
+[[company]]
+name = "Together AI"
+ats = "greenhouse"
+board = "togetherai"
+
+[[company]]
+name = "Tower Research Capital"
+ats = "greenhouse"
+board = "towerresearchcapital"
+
+[[company]]
+name = "Truecaller"
+ats = "greenhouse"
+board = "truecaller"
+
+[[company]]
+name = "TrueFoundry"
+ats = "greenhouse"
+board = "truefoundry"
+
+[[company]]
+name = "Turing"
+ats = "greenhouse"
+board = "turing"
+
+[[company]]
+name = "Twilio"
+ats = "greenhouse"
+board = "twilio"
+
+[[company]]
+name = "UiPath"
+ats = "ashby"
+board = "uipath"
+
+[[company]]
+name = "Unacademy"
+ats = "smartrecruiters"
+board = "Unacademy"
+
+[[company]]
+name = "Veeam Software"
+ats = "greenhouse"
+board = "veeamsoftware"
+
+[[company]]
+name = "Veeva"
+ats = "lever"
+board = "veeva"
+
+[[company]]
+name = "Version 1"
+ats = "smartrecruiters"
+board = "Version1"
+
+[[company]]
+name = "Wabtec"
+ats = "smartrecruiters"
+board = "Wabtec"
+
+[[company]]
+name = "Waymo"
+ats = "greenhouse"
+board = "waymo"
+
+[[company]]
+name = "Western Digital"
+ats = "smartrecruiters"
+board = "WesternDigital"
+
+[[company]]
+name = "Wise"
+ats = "smartrecruiters"
+board = "Wise"
+
+[[company]]
+name = "WorldQuant"
+ats = "greenhouse"
+board = "worldquant"
+
+[[company]]
+name = "YugabyteDB"
+ats = "greenhouse"
+board = "yugabyte"
+
+[[company]]
+name = "Zapier"
+ats = "ashby"
+board = "zapier"
+
+[[company]]
+name = "Zenoti"
+ats = "greenhouse"
+board = "zenoti"
+
+[[company]]
+name = "Zeta Global"
+ats = "greenhouse"
+board = "zetaglobal"
+
+[[company]]
+name = "Zocdoc"
+ats = "greenhouse"
+board = "zocdoc"
+
+[[company]]
+name = "ZoomInfo"
+ats = "greenhouse"
+board = "zoominfo"
+
+[[company]]
+name = "Zscaler"
+ats = "greenhouse"
+board = "zscaler"
+
+[[company]]
+name = "Zuora"
+ats = "greenhouse"
+board = "zuora"

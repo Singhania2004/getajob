@@ -45,4 +45,5 @@ uv run getajob prune       # preview unrelated jobs; --apply backs up, then remo
 - **Tests never touch the real `config.toml`, `data/` or network.** Use the `settings` fixture, recorded responses and a fictional candidate.
 - **Schema changes** go through Alembic (`migrations/versions/`, `render_as_batch` for SQLite). Keep SQL portable to Postgres.
 - **Style:** type hints, Pydantic v2 at boundaries, SQLAlchemy 2.0 typed ORM.
-- **Privacy:** `config.toml`, `companies.toml`, `.env`, `data/` and `resume/` stay local and gitignored. Send personal data only to the AI service the user chose; job sources get search terms only.
+- **Privacy:** `config.toml`, `.env`, `data/` and `resume/` stay local and gitignored. `companies.toml` is public, the starter list for new users. Send personal data only to the AI service the user chose; job sources get search terms only.
+- **`install.ps1`** installs and updates getajob for others from the `main` branch, so whatever is pushed reaches them. It must never touch their data, `config.toml` or existing `companies.toml`, and stays plain ASCII for Windows PowerShell 5.1.
