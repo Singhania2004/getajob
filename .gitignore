@@ -12,3 +12,6 @@ config.toml
 .env
 data/
 resume/
+
+# Uncropped screenshots, which show contact details
+pics/Screenshot*

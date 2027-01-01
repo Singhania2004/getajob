@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-`getajob` is a personal, local-first AI job-search agent: a deterministic Python core (`core/`, `adapters/`), a local web page that is the main interface and calls an AI in the background (`ai/`), an optional MCP server for chat, and a Typer CLI. See `README.md` for behaviour, layout and roadmap. Work **one phase at a time** and stop for review between phases.
+`getajob` is a personal, local-first AI job-search agent: a deterministic Python core (`core/`, `adapters/`), a local web page that is the main interface and calls an AI in the background (`ai/`), an optional MCP server for chat, and a Typer CLI. See `README.md` for what it is and `docs/guide.md` for behaviour and layout. Work **one phase at a time** and stop for review between phases.
 
 ## Commands (always through uv)
 ```powershell
